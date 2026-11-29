@@ -5,6 +5,13 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk treeview: cell selection, as in Tk 9.** `TreeviewSelectType(TreeSelectCell)`
+  makes clicks, Shift and Control clicks and the arrow keys select single
+  cells. `CellSelection`, `CellSelectionSet/Add/Remove/Toggle` and their
+  `…Range` forms port `cellselection`, and `IdentifyCell` ports `identify
+  cell`. Selected cells are drawn with the selected colours, and a change
+  sends `<<TreeviewSelect>>`. Unlike Tk's Keynav, Right reaches the last
+  shown column.
 - **ttk treeview: the item and column calls return errors, as Tk raises
   them (breaking).** `Insert` now returns `(string, error)`: change
   `id := tv.Insert(...)` to `id, err := tv.Insert(...)` (`id, _ :=` when

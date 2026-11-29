@@ -115,6 +115,10 @@ type Treeview struct {
 	selection  map[string]bool
 	focus      string
 	selectMode TreeSelectMode
+	selectType TreeSelectType
+	cellSel    map[string][]*TreeColumn // the selected columns of each item (selObj)
+	cellAnchor Cell                     // State(cellAnchor); Item "" when unset
+	anchorOp   cellOp                   // State(cellAnchorOp): cellSet or cellAdd
 
 	// Scrolling.
 	topIndex   int
@@ -163,6 +167,7 @@ func TreeviewColumns(ids ...string) TreeviewOption {
 			tv.columns[i] = newTreeColumn(id, i)
 		}
 		tv.displayColumns = nil
+		tv.cellSel = nil // COLUMNS_CHANGED: CellSelectionClear
 	}
 }
 
@@ -444,13 +449,14 @@ func (tv *Treeview) Delete(ids ...string) error {
 // removeItem forgets item and its descendants and reports whether one of
 // them was selected; the caller unlinks item from its parent.
 func (tv *Treeview) removeItem(item *TreeItem) bool {
-	sel := tv.selection[item.ID]
+	sel := tv.selection[item.ID] || len(tv.cellSel[item.ID]) > 0
 	for _, child := range item.Children {
 		sel = tv.removeItem(child) || sel
 	}
 	item.Children = nil
 	delete(tv.items, item.ID)
 	delete(tv.selection, item.ID)
+	delete(tv.cellSel, item.ID)
 	if tv.focus == item.ID {
 		tv.focus = ""
 	}

@@ -1,6 +1,7 @@
 package ttk
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/takigo/takigo/draw"
@@ -161,11 +162,24 @@ func (tv *Treeview) Display() {
 
 		colX := x0
 
+		// A selected cell redraws the row background over its column
+		// with the selected look (DrawCells, DrawItem).
+		cellSel := tv.cellSel[item.ID]
+		cellLook := func(col *TreeColumn, x int) (bg, pixel uint64, r, g, b uint16) {
+			if isSelected || !slices.Contains(cellSel, col) {
+				return rowBg, textPixel, textR, textG, textB
+			}
+			d.SetForeground(gc, selBg)
+			d.FillRectangle(pixDrawable, gc, x, rowY, uint(max(col.Width, 0)), uint(tv.rowHeight))
+			return selBg, selFg, selFgR, selFgG, selFgB
+		}
+
 		// Tree column: the Item layout (ttkTreeview.c) in a parcel indented
 		// by depth*indent: Treeitem.indicator (-indicatorsize 9p, odd, plus
 		// -indicatormargins {1.5p 1.5p 3p 1.5p}) packed left even for leaves,
 		// then Treeitem.image packed left (anchor w), then Treeitem.text.
 		if tv.showTree {
+			rowBg, textPixel, textR, textG, textB := cellLook(tv.column0, colX)
 			parcelX := colX + depth*tv.indent
 			indSize, ml, mt, mr, mb := indicatorMetrics()
 			if len(item.Children) > 0 {
@@ -202,6 +216,7 @@ func (tv *Treeview) Display() {
 			if col.index < len(item.Values) {
 				val = item.Values[col.index]
 			}
+			_, textPixel, textR, textG, textB := cellLook(col, colX)
 			if val != "" {
 				tv.drawAlignedText(itemFont, pixDrawable, colX+cellPadding, rowY, col.Width-2*cellPadding,
 					tv.rowHeight, val, col.Anchor, textPixel, textR, textG, textB)

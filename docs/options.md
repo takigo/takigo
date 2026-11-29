@@ -271,6 +271,7 @@ counterpart and shows "none (takigo)". Regenerate with
 | `TreeviewOption` | `ttk.TreeviewDisplayColumns` | `ids ...string` | `-displaycolumns` |
 | `TreeviewOption` | `ttk.TreeviewHeight` | `rows int` | `-height` |
 | `TreeviewOption` | `ttk.TreeviewSelectMode` | `mode TreeSelectMode` | `-selectmode` |
+| `TreeviewOption` | `ttk.TreeviewSelectType` | `t TreeSelectType` | `-selecttype` |
 | `TreeviewOption` | `ttk.TreeviewShow` | `parts ...string` | `-show` |
 | `TreeviewOption` | `ttk.TreeviewStyle` | `name string` | `-style` |
 

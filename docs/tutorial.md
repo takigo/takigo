@@ -2448,6 +2448,22 @@ IDs under an item that exists cannot fail. `TreeviewDisplayColumns`
 picks and orders the data columns shown. Scroll it like any other widget
 (`TreeviewYScrollCommand`/`TreeviewXScrollCommand`, `YViewMoveTo`, `XViewScroll`, …).
 
+With `ttk.TreeviewSelectType(ttk.TreeSelectCell)` clicks and the arrow
+keys select single cells instead of rows, as in Tk 9. A `ttk.Cell` is an
+item ID and a column, and the cell selection is separate from `Selection`:
+
+```go
+tv.CellSelectionSet(ttk.Cell{Item: "src/main.go", Column: "size"})
+tv.CellSelectionAddRange(ttk.Cell{Item: "src/main.go", Column: "#1"}, ttk.Cell{Item: "src/main.go", Column: "#2"})
+for _, c := range tv.CellSelection() {
+	log.Print(c.Item, " ", c.Column, " = ", tv.CellValue(c.Item, c.Column))
+}
+```
+
+The range calls (`CellSelectionSetRange`, `…AddRange`, `…RemoveRange`,
+`…ToggleRange`) take the rectangle between two cells. `IdentifyCell(x, y)`
+names the cell under the pointer.
+
 Tags give rows their own look and bindings, and `Identify*`/`BBox` find
 what is under the pointer:
 
