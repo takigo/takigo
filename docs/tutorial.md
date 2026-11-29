@@ -2447,6 +2447,10 @@ or detaching the root (`""`) `ttk.ErrRootItem`. An `Insert` with generated
 IDs under an item that exists cannot fail. `TreeviewDisplayColumns`
 picks and orders the data columns shown. Scroll it like any other widget
 (`TreeviewYScrollCommand`/`TreeviewXScrollCommand`, `YViewMoveTo`, `XViewScroll`, …).
+`ttk.TreeviewTitleColumns(n)` keeps the first n display columns in place
+while the rest scroll sideways (the tree column counts even when it is
+hidden), and `ttk.TreeviewTitleItems(n)` keeps the first n items at the
+top while the rest scroll up and down.
 
 With `ttk.TreeviewSelectType(ttk.TreeSelectCell)` clicks and the arrow
 keys select single cells instead of rows, as in Tk 9. A `ttk.Cell` is an

@@ -5,6 +5,13 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk treeview: frozen columns and rows, as in Tk 9.**
+  `TreeviewTitleColumns(n)` (`-titlecolumns`) keeps the first n display
+  columns from scrolling horizontally, and `TreeviewTitleItems(n)`
+  (`-titleitems`) keeps the first n items from scrolling vertically.
+  `YView` and `YVisibleRange` count the rows below the title items;
+  `See`, `BBox`, the `Identify*` calls and column dragging account for
+  both. A negative count is an option error.
 - **ttk treeview: cell selection, as in Tk 9.** `TreeviewSelectType(TreeSelectCell)`
   makes clicks, Shift and Control clicks and the arrow keys select single
   cells. `CellSelection`, `CellSelectionSet/Add/Remove/Toggle` and their

@@ -274,6 +274,8 @@ counterpart and shows "none (takigo)". Regenerate with
 | `TreeviewOption` | `ttk.TreeviewSelectType` | `t TreeSelectType` | `-selecttype` |
 | `TreeviewOption` | `ttk.TreeviewShow` | `parts ...string` | `-show` |
 | `TreeviewOption` | `ttk.TreeviewStyle` | `name string` | `-style` |
+| `TreeviewOption` | `ttk.TreeviewTitleColumns` | `n int` | `-titlecolumns` |
+| `TreeviewOption` | `ttk.TreeviewTitleItems` | `n int` | `-titleitems` |
 
 ## widget/button
 

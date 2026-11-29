@@ -124,6 +124,8 @@ type Treeview struct {
 	topIndex   int
 	xFirst     int // pixel offset of the view (tree.xscroll.first)
 	xSent      [2]float64
+	titleCols  int // -titlecolumns: display columns that do not scroll
+	titleItems int // -titleitems: items at the top that do not scroll
 	xSentValid bool
 	YScrollCmd func(first, last float64)
 	XScrollCmd func(first, last float64)
@@ -217,6 +219,31 @@ func TreeviewYScrollCommand(fn func(float64, float64)) TreeviewOption {
 // TreeviewXScrollCommand sets the X scrollbar callback.
 func TreeviewXScrollCommand(fn func(float64, float64)) TreeviewOption {
 	return func(tv *Treeview) { tv.XScrollCmd = fn }
+}
+
+// TreeviewTitleColumns sets -titlecolumns: the number of display columns
+// at the left that do not scroll horizontally. The tree column counts even
+// when it is not shown, so column #n is the first that scrolls.
+func TreeviewTitleColumns(n int) TreeviewOption {
+	return func(tv *Treeview) {
+		if n < 0 {
+			tv.OptionFailed(fmt.Errorf("ttk: treeview -titlecolumns %d is out of range", n))
+			return
+		}
+		tv.titleCols = n
+	}
+}
+
+// TreeviewTitleItems sets -titleitems: the number of items at the top that
+// do not scroll vertically.
+func TreeviewTitleItems(n int) TreeviewOption {
+	return func(tv *Treeview) {
+		if n < 0 {
+			tv.OptionFailed(fmt.Errorf("ttk: treeview -titleitems %d is out of range", n))
+			return
+		}
+		tv.titleItems = n
+	}
 }
 
 // treeviewFieldBorder is the default theme's Treeview.field border width.
@@ -1055,16 +1082,13 @@ func (tv *Treeview) SetColSeparator(id string, enabled bool) {
 
 // --- Scrolling ---
 
-// YView scrolls to the given display-list index.
+// The vertical view counts the rows below the title rows: YView's index is
+// the first of them in view (tree.yscroll.first).
+
+// YView scrolls so that the scrollable row index is at the top.
 func (tv *Treeview) YView(index int) {
-	if index < 0 {
-		index = 0
-	}
-	maxTop := max(len(tv.displayList)-tv.visibleRows(), 0)
-	if index > maxTop {
-		index = maxTop
-	}
-	tv.topIndex = index
+	maxTop := max(len(tv.displayList)-tv.titleRows()-tv.scrollRows(), 0)
+	tv.topIndex = min(max(index, 0), maxTop)
 	tv.notifyYScrollbar()
 	tv.scheduleRedisplay()
 }
@@ -1073,30 +1097,25 @@ func (tv *Treeview) YView(index int) {
 func (tv *Treeview) YViewScroll(count int, pages bool) {
 	// TtkScrollviewCommand: a page is the number of rows in view.
 	if pages {
-		count *= max(tv.visibleRows(), 1)
+		count *= max(tv.scrollRows(), 1)
 	}
 	tv.YView(tv.topIndex + count)
 }
 
-// YViewMoveTo scrolls to a fraction of the total items.
+// YViewMoveTo scrolls to a fraction of the scrollable rows.
 func (tv *Treeview) YViewMoveTo(fraction float64) {
-	index := int(fraction*float64(len(tv.displayList)) + 0.5)
-	tv.YView(index)
+	tv.YView(int(fraction*float64(len(tv.displayList)-tv.titleRows()) + 0.5))
 }
 
 // YVisibleRange returns the visible fraction for the y scrollbar.
 func (tv *Treeview) YVisibleRange() (float64, float64) {
-	n := len(tv.displayList)
-	if n == 0 {
+	n := len(tv.displayList) - tv.titleRows()
+	if n <= 0 {
 		return 0, 1
 	}
 	first := float64(tv.topIndex) / float64(n)
-	vis := tv.visibleRows()
-	last := float64(tv.topIndex+vis) / float64(n)
-	if last > 1 {
-		last = 1
-	}
-	return first, last
+	last := float64(tv.topIndex+tv.scrollRows()) / float64(n)
+	return first, min(last, 1)
 }
 
 // See opens the item's ancestors and scrolls to make it visible; a
@@ -1121,20 +1140,23 @@ func (tv *Treeview) See(id string) error {
 		tv.rebuildDisplayList()
 	}
 	idx := tv.displayIndex(id)
-	if idx < 0 {
+	if idx < tv.titleRows() {
 		return nil
 	}
-	vis := tv.visibleRows()
-	if idx < tv.topIndex {
-		tv.topIndex = idx
-	} else if idx >= tv.topIndex+vis {
-		tv.topIndex = idx - vis + 1
+	vis := tv.scrollRows()
+	row := idx - tv.titleRows()
+	if row >= tv.topIndex+vis {
+		tv.topIndex = row - vis + 1
+	}
+	if row < tv.topIndex || vis < 1 {
+		tv.topIndex = row
 	}
 	tv.notifyYScrollbar()
 	tv.scheduleRedisplay()
 	return nil
 }
 
+// visibleRows is the number of whole rows the item area holds.
 func (tv *Treeview) visibleRows() int {
 	if tv.rowHeight <= 0 {
 		return 1
@@ -1144,6 +1166,42 @@ func (tv *Treeview) visibleRows() int {
 		return 1
 	}
 	return avail / tv.rowHeight
+}
+
+// titleRows is tree.titleRows: the rows of the first -titleitems items.
+// As UpdatePositionItem sets it only when an item follows them, it is 0
+// when there are no more items than -titleitems.
+func (tv *Treeview) titleRows() int {
+	tv.syncDisplayList()
+	if tv.titleItems < len(tv.displayList) {
+		return tv.titleItems
+	}
+	return 0
+}
+
+// scrollRows is the number of scrollable rows in view.
+func (tv *Treeview) scrollRows() int { return max(tv.visibleRows()-tv.titleRows(), 0) }
+
+// screenRow is DisplayRow: the screen row of display-list index row, or
+// -1 when it is scrolled out of view.
+func (tv *Treeview) screenRow(row int) int {
+	t := tv.titleRows()
+	if row < t {
+		return row
+	}
+	row -= t
+	if row < tv.topIndex || row > tv.topIndex+tv.scrollRows() {
+		return -1
+	}
+	return row - tv.topIndex + t
+}
+
+// rowOnScreen is the display-list index shown in screen row n.
+func (tv *Treeview) rowOnScreen(n int) int {
+	if n >= tv.titleRows() {
+		n += tv.topIndex
+	}
+	return n
 }
 
 func (tv *Treeview) headerOffset() int {
@@ -1187,7 +1245,8 @@ func scrollTo(newFirst, first, last, total int) int {
 // xscrollInfo is the horizontal view in pixels as TreeviewDoLayout reports
 // it; it also pulls xFirst back when the view got wider than the columns.
 func (tv *Treeview) xscrollInfo() (first, last, total int) {
-	first, last, total = scrolled(tv.xFirst, tv.xFirst+max(tv.treeAreaWidth(), 0), tv.totalWidth())
+	tw := tv.titleWidth()
+	first, last, total = scrolled(tv.xFirst, tv.xFirst+max(tv.treeAreaWidth(), 0)-tw, tv.totalWidth()-tw)
 	tv.xFirst = first
 	return first, last, total
 }
@@ -1384,9 +1443,13 @@ func (tv *Treeview) dragColumn(i, delta int) {
 func (tv *Treeview) DragColumn(column string, x int) {
 	col := tv.lookupColumn(column)
 	left := treeviewFieldBorder - tv.xFirst
+	nt := tv.titleCount()
 	for i, c := range tv.shownColumns() {
 		right := left + c.Width
 		if c == col {
+			if i < nt {
+				right += tv.xFirst // a title column does not scroll
+			}
 			tv.dragColumn(i, x-right)
 			tv.scheduleRedisplay()
 			return
@@ -1405,6 +1468,25 @@ func (tv *Treeview) Drop() {
 func (tv *Treeview) totalWidth() int {
 	w := 0
 	for _, col := range tv.shownColumns() {
+		w += col.Width
+	}
+	return w
+}
+
+// titleCount is the number of shown columns that do not scroll: the tree
+// column counts towards -titlecolumns even when it is hidden.
+func (tv *Treeview) titleCount() int {
+	first := 1
+	if tv.showTree {
+		first = 0
+	}
+	return min(max(tv.titleCols-first, 0), len(tv.shownColumns()))
+}
+
+// titleWidth is tree.titleWidth: the width of the title columns.
+func (tv *Treeview) titleWidth() int {
+	w := 0
+	for _, col := range tv.shownColumns()[:tv.titleCount()] {
 		w += col.Width
 	}
 	return w
