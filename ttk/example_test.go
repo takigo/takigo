@@ -47,7 +47,10 @@ func ExampleNewTreeview() {
 	}
 	tv := ttk.NewTreeview(app, "tv", ttk.TreeviewColumns("size", "modified"))
 	pack.Pack(tv, pack.FillOpt(pack.FillBoth), pack.Expand(true))
-	docs := tv.Insert("", 0, ttk.ItemText("Documents"), ttk.ItemValues("", "today"))
-	tv.Insert(docs, 0, ttk.ItemText("notes.txt"), ttk.ItemValues("2 KB", "today"))
+	docs, err := tv.Insert("", 0, ttk.ItemText("Documents"), ttk.ItemValues("", "today"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, _ = tv.Insert(docs, 0, ttk.ItemText("notes.txt"), ttk.ItemValues("2 KB", "today"))
 	app.Run()
 }

@@ -105,9 +105,9 @@ func TestNotebookUnmapsContentPlacedInHiddenPane(t *testing.T) {
 func TestTreeviewSelectionRightAfterInsert(t *testing.T) {
 	app := testutil.NewTestApp(t)
 	tv := ttk.NewTreeview(app, "tv")
-	tv.Insert("", -1, ttk.ItemText("old"))
+	mustInsert(t, tv, "", -1, ttk.ItemText("old"))
 	tv.Delete(tv.Children("")...)
-	id := tv.Insert("", -1, ttk.ItemText("new"))
+	id := mustInsert(t, tv, "", -1, ttk.ItemText("new"))
 	tv.SelectionSet(id)
 	if got := tv.Selection(); len(got) != 1 || got[0] != id {
 		t.Errorf("Selection before the idle redisplay = %v, want [%s]", got, id)
@@ -120,7 +120,7 @@ func TestTreeviewXScroll(t *testing.T) {
 	for _, id := range []string{"a", "b"} {
 		tv.ColumnConfigure(id, ttk.ColWidth(200), ttk.ColStretch(false))
 	}
-	tv.Insert("", -1, ttk.ItemValues("1", "2"))
+	mustInsert(t, tv, "", -1, ttk.ItemValues("1", "2"))
 	var calls int
 	var gotFirst, gotLast float64
 	tv.XScrollCmd = func(first, last float64) { calls, gotFirst, gotLast = calls+1, first, last }

@@ -2,6 +2,7 @@
 package ttk
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -310,6 +311,57 @@ func ItemTags(tags ...string) ItemOption {
 
 // --- Tree Operations ---
 
+// The errors of the Treeview item and column calls, where ttkTreeview.c
+// raises one. A call that fails changes nothing.
+var (
+	ErrNoItem     = errors.New("ttk: no such treeview item")                 // "Item %s not found"
+	ErrItemExists = errors.New("ttk: treeview item already exists")          // "Item %s already exists"
+	ErrAncestry   = errors.New("ttk: treeview item cannot go under itself")  // "Cannot insert %s as descendant of %s"
+	ErrRootItem   = errors.New("ttk: not allowed on the treeview root item") // "Cannot delete/detach root item"
+	ErrNoColumn   = errors.New("ttk: no such treeview column")               // "Invalid column index", "Column %s out of range"
+)
+
+// findItem is FindItem; "" is the root.
+func (tv *Treeview) findItem(id string) (*TreeItem, error) {
+	if item := tv.items[id]; item != nil {
+		return item, nil
+	}
+	return nil, fmt.Errorf("%w: %q", ErrNoItem, id)
+}
+
+// findItems is GetItemListFromObj: every ID must exist.
+func (tv *Treeview) findItems(ids []string) ([]*TreeItem, error) {
+	items := make([]*TreeItem, len(ids))
+	for i, id := range ids {
+		item, err := tv.findItem(id)
+		if err != nil {
+			return nil, err
+		}
+		items[i] = item
+	}
+	return items, nil
+}
+
+// findNonRootItems is findItems for delete and detach, which refuse the root.
+func (tv *Treeview) findNonRootItems(op string, ids []string) ([]*TreeItem, error) {
+	items, err := tv.findItems(ids)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(items, tv.root) {
+		return nil, fmt.Errorf("%w: cannot %s it", ErrRootItem, op)
+	}
+	return items, nil
+}
+
+// findColumn is lookupColumn with FindColumn's error.
+func (tv *Treeview) findColumn(id string) (*TreeColumn, error) {
+	if col := tv.lookupColumn(id); col != nil {
+		return col, nil
+	}
+	return nil, fmt.Errorf("%w: %q", ErrNoColumn, id)
+}
+
 // insertChild links item into parent at index (-1 or past the end appends).
 func insertChild(parent, item *TreeItem, index int) {
 	item.Parent = parent
@@ -328,15 +380,15 @@ func detachItem(item *TreeItem) {
 	item.Parent = nil
 }
 
-// Insert adds a new item under parentID at the given index.
-// An index of -1 or end appends. Returns the item ID. Like Tk's "Item %s
-// already exists" error, an explicit ItemID that is already in use inserts
-// nothing: Insert logs a warning to the App's logger and returns "". Generated
-// IDs ("I001", "I002"... in hex) skip the IDs in use.
-func (tv *Treeview) Insert(parentID string, index int, opts ...ItemOption) string {
-	parent := tv.items[parentID]
-	if parent == nil {
-		parent = tv.root
+// Insert adds a new item under parentID ("" is the root) at the given
+// index and returns its ID. An index of -1 or past the end appends.
+// Generated IDs ("I001", "I002"... in hex) skip the IDs in use. An unknown
+// parent is an error wrapping ErrNoItem, an explicit ItemID already in use
+// one wrapping ErrItemExists; either way nothing is inserted.
+func (tv *Treeview) Insert(parentID string, index int, opts ...ItemOption) (string, error) {
+	parent, err := tv.findItem(parentID)
+	if err != nil {
+		return "", err
 	}
 
 	item := &TreeItem{}
@@ -346,9 +398,7 @@ func (tv *Treeview) Insert(parentID string, index int, opts ...ItemOption) strin
 
 	if item.ID != "" {
 		if tv.items[item.ID] != nil {
-			tv.App.Logger().Warn("treeview insert refused", "widget", tv.Win.PathName,
-				"err", fmt.Sprintf("Item %s already exists", item.ID))
-			return ""
+			return "", fmt.Errorf("%w: %q", ErrItemExists, item.ID)
 		}
 	} else {
 		for {
@@ -366,16 +416,20 @@ func (tv *Treeview) Insert(parentID string, index int, opts ...ItemOption) strin
 	insertChild(parent, item, index)
 	tv.items[item.ID] = item
 	tv.scheduleRedisplay()
-	return item.ID
+	return item.ID, nil
 }
 
-// Delete removes items and all their descendants.
-func (tv *Treeview) Delete(ids ...string) {
+// Delete removes items and all their descendants. An unknown ID (ErrNoItem)
+// or the root (ErrRootItem) is an error and deletes nothing.
+func (tv *Treeview) Delete(ids ...string) error {
+	items, err := tv.findNonRootItems("delete", ids)
+	if err != nil {
+		return err
+	}
 	selChange := false
-	for _, id := range ids {
-		item := tv.items[id]
-		if item == nil || id == "" {
-			continue
+	for _, item := range items {
+		if tv.items[item.ID] != item {
+			continue // listed twice, or under an item deleted before it
 		}
 		detachItem(item)
 		selChange = tv.removeItem(item) || selChange
@@ -384,6 +438,7 @@ func (tv *Treeview) Delete(ids ...string) {
 		tv.selectionChanged()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // removeItem forgets item and its descendants and reports whether one of
@@ -402,37 +457,43 @@ func (tv *Treeview) removeItem(item *TreeItem) bool {
 	return sel
 }
 
-// Move moves an item to a new parent at the given index; it also
-// reattaches a detached item. Moving an item under itself or one of its
-// descendants does nothing (AncestryCheck).
-func (tv *Treeview) Move(id, parentID string, index int) {
-	item := tv.items[id]
-	if item == nil || id == "" {
-		return
+// Move moves an item under parentID ("" is the root) at the given index;
+// it also reattaches a detached item. An unknown item or parent is an
+// error wrapping ErrNoItem; moving an item (or the root) under itself or
+// one of its descendants is one wrapping ErrAncestry (AncestryCheck).
+func (tv *Treeview) Move(id, parentID string, index int) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
 	}
-	newParent := tv.items[parentID]
-	if newParent == nil {
-		newParent = tv.root
+	newParent, err := tv.findItem(parentID)
+	if err != nil {
+		return err
 	}
 	for p := newParent; p != nil; p = p.Parent {
 		if p == item {
-			return
+			return fmt.Errorf("%w: cannot insert %q as descendant of %q", ErrAncestry, id, parentID)
 		}
 	}
 	detachItem(item)
 	insertChild(newParent, item, index)
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // Detach unlinks items from the tree; they keep their descendants and can
-// be put back with Move.
-func (tv *Treeview) Detach(ids ...string) {
-	for _, id := range ids {
-		if item := tv.items[id]; item != nil && item != tv.root {
-			detachItem(item)
-		}
+// be put back with Move. An unknown ID (ErrNoItem) or the root
+// (ErrRootItem) is an error and detaches nothing.
+func (tv *Treeview) Detach(ids ...string) error {
+	items, err := tv.findNonRootItems("detach", ids)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		detachItem(item)
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // IsDetached reports whether the item is detached; the root never is.
@@ -468,11 +529,12 @@ func (tv *Treeview) Item(id string) *TreeItem {
 	return tv.items[id]
 }
 
-// Children returns the IDs of an item's children.
+// Children returns the IDs of an item's children ("" is the root); nil
+// for an unknown item.
 func (tv *Treeview) Children(parentID string) []string {
 	parent := tv.items[parentID]
 	if parent == nil {
-		parent = tv.root
+		return nil
 	}
 	ids := make([]string, len(parent.Children))
 	for i, c := range parent.Children {
@@ -524,20 +586,28 @@ func (tv *Treeview) Exists(id string) bool {
 	return ok
 }
 
-// SetItemText sets the tree column text for an item.
-func (tv *Treeview) SetItemText(id, text string) {
-	if item := tv.items[id]; item != nil {
-		item.Text = text
-		tv.scheduleRedisplay()
+// SetItemText sets the tree column text for an item; an unknown item is
+// an error wrapping ErrNoItem.
+func (tv *Treeview) SetItemText(id, text string) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
 	}
+	item.Text = text
+	tv.scheduleRedisplay()
+	return nil
 }
 
-// SetItemValues sets the data column values for an item.
-func (tv *Treeview) SetItemValues(id string, vals ...string) {
-	if item := tv.items[id]; item != nil {
-		item.Values = vals
-		tv.scheduleRedisplay()
+// SetItemValues sets the data column values for an item; an unknown item
+// is an error wrapping ErrNoItem.
+func (tv *Treeview) SetItemValues(id string, vals ...string) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
 	}
+	item.Values = vals
+	tv.scheduleRedisplay()
+	return nil
 }
 
 // CellValue returns the item's value in a data column ("set $item
@@ -551,18 +621,27 @@ func (tv *Treeview) CellValue(id, column string) string {
 }
 
 // SetCellValue sets the item's value in a data column ("set $item $column
-// $value"), padding the values with empty strings. Column #0 has no value:
-// use SetItemText.
-func (tv *Treeview) SetCellValue(id, column, value string) {
-	item, col := tv.items[id], tv.lookupColumn(column)
-	if item == nil || col == nil || col.index < 0 {
-		return
+// $value"), padding the values with empty strings. An unknown item
+// (ErrNoItem) or column (ErrNoColumn) is an error, and so is column #0,
+// which has no value: use SetItemText.
+func (tv *Treeview) SetCellValue(id, column, value string) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
+	}
+	col, err := tv.findColumn(column)
+	if err != nil {
+		return err
+	}
+	if col.index < 0 {
+		return errors.New("ttk: treeview display column #0 cannot be set")
 	}
 	for len(item.Values) < len(tv.columns) {
 		item.Values = append(item.Values, "")
 	}
 	item.Values[col.index] = value
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // CellValues returns the item's values by column ID ("set $item").
@@ -580,14 +659,15 @@ func (tv *Treeview) CellValues(id string) map[string]string {
 	return m
 }
 
-// SetItemOpen sets whether an item is expanded.
-func (tv *Treeview) SetItemOpen(id string, open bool) {
-	item := tv.items[id]
-	if item == nil {
-		return
+// SetItemOpen sets whether an item is expanded; an unknown item is an
+// error wrapping ErrNoItem.
+func (tv *Treeview) SetItemOpen(id string, open bool) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
 	}
 	if item.Open == open {
-		return
+		return nil
 	}
 	item.Open = open
 	if open && tv.OnOpen != nil {
@@ -596,6 +676,7 @@ func (tv *Treeview) SetItemOpen(id string, open bool) {
 		tv.OnClose(id)
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // --- Virtual events ---
@@ -646,27 +727,36 @@ func (tv *Treeview) selectionChanged() {
 	tv.sendVirtual(TreeviewSelectEvent)
 }
 
+// The selection calls take item IDs as TreeviewSelectionCommand does: an
+// unknown ID is an error wrapping ErrNoItem and leaves the selection as it
+// was.
+
 // SelectionSet sets the selection to the given IDs.
-func (tv *Treeview) SelectionSet(ids ...string) {
+func (tv *Treeview) SelectionSet(ids ...string) error {
+	if _, err := tv.findItems(ids); err != nil {
+		return err
+	}
 	changed := len(tv.selection) > 0
 	tv.selection = make(map[string]bool)
 	for _, id := range ids {
-		if tv.items[id] != nil {
-			tv.selection[id] = true
-			changed = true
-		}
+		tv.selection[id] = true
+		changed = true
 	}
 	if changed {
 		tv.selectionChanged()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // SelectionAdd adds IDs to the selection.
-func (tv *Treeview) SelectionAdd(ids ...string) {
+func (tv *Treeview) SelectionAdd(ids ...string) error {
+	if _, err := tv.findItems(ids); err != nil {
+		return err
+	}
 	changed := false
 	for _, id := range ids {
-		if tv.items[id] != nil && !tv.selection[id] {
+		if !tv.selection[id] {
 			tv.selection[id] = true
 			changed = true
 		}
@@ -675,10 +765,14 @@ func (tv *Treeview) SelectionAdd(ids ...string) {
 		tv.selectionChanged()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // SelectionRemove removes IDs from the selection.
-func (tv *Treeview) SelectionRemove(ids ...string) {
+func (tv *Treeview) SelectionRemove(ids ...string) error {
+	if _, err := tv.findItems(ids); err != nil {
+		return err
+	}
 	changed := false
 	for _, id := range ids {
 		if tv.selection[id] {
@@ -690,15 +784,16 @@ func (tv *Treeview) SelectionRemove(ids ...string) {
 		tv.selectionChanged()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // SelectionToggle toggles the selection state of each ID.
-func (tv *Treeview) SelectionToggle(ids ...string) {
+func (tv *Treeview) SelectionToggle(ids ...string) error {
+	if _, err := tv.findItems(ids); err != nil {
+		return err
+	}
 	changed := false
 	for _, id := range ids {
-		if tv.items[id] == nil {
-			continue
-		}
 		if tv.selection[id] {
 			delete(tv.selection, id)
 		} else {
@@ -710,17 +805,23 @@ func (tv *Treeview) SelectionToggle(ids ...string) {
 		tv.selectionChanged()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
-// Focus returns the focused item ID.
+// Focus returns the focused item ID, or "" when no item has the focus.
 func (tv *Treeview) Focus() string {
 	return tv.focus
 }
 
-// SetFocus sets the focused item.
-func (tv *Treeview) SetFocus(id string) {
+// SetFocus sets the focused item; "" leaves no item focused. An unknown
+// item is an error wrapping ErrNoItem.
+func (tv *Treeview) SetFocus(id string) error {
+	if _, err := tv.findItem(id); err != nil {
+		return err
+	}
 	tv.focus = id
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // --- Column Configuration ---
@@ -748,11 +849,12 @@ func ColStretch(b bool) ColumnOption { return func(c *TreeColumn) { c.Stretch = 
 func ColSeparator(b bool) ColumnOption { return func(c *TreeColumn) { c.Separator = b } }
 
 // ColumnConfigure configures a column: "#0" is the tree column, "#n" the
-// n-th displayed data column, otherwise a column ID or index.
-func (tv *Treeview) ColumnConfigure(id string, opts ...ColumnOption) {
-	col := tv.lookupColumn(id)
-	if col == nil {
-		return
+// n-th displayed data column, otherwise a column ID or index. An unknown
+// column is an error wrapping ErrNoColumn.
+func (tv *Treeview) ColumnConfigure(id string, opts ...ColumnOption) error {
+	col, err := tv.findColumn(id)
+	if err != nil {
+		return err
 	}
 	for _, opt := range opts {
 		opt(col)
@@ -765,6 +867,7 @@ func (tv *Treeview) ColumnConfigure(id string, opts ...ColumnOption) {
 		tv.requestSize()
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // Column returns the column's settings (see ColumnConfigure for id), or
@@ -904,16 +1007,18 @@ func HeadCommand(fn func()) HeadingOption {
 }
 
 // HeadingConfigure configures a column heading; id is as for
-// ColumnConfigure ("#0" is the tree column heading).
-func (tv *Treeview) HeadingConfigure(id string, opts ...HeadingOption) {
-	col := tv.lookupColumn(id)
-	if col == nil {
-		return
+// ColumnConfigure ("#0" is the tree column heading). An unknown column is
+// an error wrapping ErrNoColumn.
+func (tv *Treeview) HeadingConfigure(id string, opts ...HeadingOption) error {
+	col, err := tv.findColumn(id)
+	if err != nil {
+		return err
 	}
 	for _, opt := range opts {
 		opt(col)
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // SetSortIndicator shows a sort arrow on the given column.
@@ -989,11 +1094,15 @@ func (tv *Treeview) YVisibleRange() (float64, float64) {
 }
 
 // See opens the item's ancestors and scrolls to make it visible; a
-// detached item (or one under a detached item) is left alone.
-func (tv *Treeview) See(id string) {
-	item := tv.items[id]
-	if item == nil || item == tv.root || tv.detachedOrAncestor(item) {
-		return
+// detached item (or one under a detached item) is left alone. An unknown
+// item is an error wrapping ErrNoItem.
+func (tv *Treeview) See(id string) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
+	}
+	if item == tv.root || tv.detachedOrAncestor(item) {
+		return nil
 	}
 	opened := false
 	for p := item.Parent; p != tv.root; p = p.Parent {
@@ -1007,7 +1116,7 @@ func (tv *Treeview) See(id string) {
 	}
 	idx := tv.displayIndex(id)
 	if idx < 0 {
-		return
+		return nil
 	}
 	vis := tv.visibleRows()
 	if idx < tv.topIndex {
@@ -1017,6 +1126,7 @@ func (tv *Treeview) See(id string) {
 	}
 	tv.notifyYScrollbar()
 	tv.scheduleRedisplay()
+	return nil
 }
 
 func (tv *Treeview) visibleRows() int {
@@ -1294,14 +1404,17 @@ func (tv *Treeview) totalWidth() int {
 	return w
 }
 
-// SortChildren sorts the children of parentID by the given comparison function.
-func (tv *Treeview) SortChildren(parentID string, less func(a, b *TreeItem) bool) {
-	parent := tv.items[parentID]
-	if parent == nil {
-		parent = tv.root
+// SortChildren sorts the children of parentID ("" is the root) by the
+// given comparison function; an unknown parent is an error wrapping
+// ErrNoItem.
+func (tv *Treeview) SortChildren(parentID string, less func(a, b *TreeItem) bool) error {
+	parent, err := tv.findItem(parentID)
+	if err != nil {
+		return err
 	}
 	sort.SliceStable(parent.Children, func(i, j int) bool {
 		return less(parent.Children[i], parent.Children[j])
 	})
 	tv.scheduleRedisplay()
+	return nil
 }

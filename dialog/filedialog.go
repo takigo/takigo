@@ -361,7 +361,7 @@ func (b *fileBrowser) fillPlaces() {
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			return
 		}
-		id := b.places.Insert("", -1, ttk.ItemText(label), ttk.ItemImage(img))
+		id, _ := b.places.Insert("", -1, ttk.ItemText(label), ttk.ItemImage(img)) // generated ID under the root: cannot fail
 		b.placeDirs[id] = dir
 	}
 	if home, err := os.UserHomeDir(); err == nil {
@@ -599,7 +599,7 @@ func (b *fileBrowser) load(dir string) {
 			}
 			values = []string{size, mod}
 		}
-		de.id = b.list.Insert("", -1, ttk.ItemText(de.name), ttk.ItemImage(img), ttk.ItemValues(values...))
+		de.id, _ = b.list.Insert("", -1, ttk.ItemText(de.name), ttk.ItemImage(img), ttk.ItemValues(values...))
 		b.byID[de.id] = de
 	}
 	b.list.YViewMoveTo(0)

@@ -5,6 +5,22 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk treeview: the item and column calls return errors, as Tk raises
+  them (breaking).** `Insert` now returns `(string, error)`: change
+  `id := tv.Insert(...)` to `id, err := tv.Insert(...)` (`id, _ :=` when
+  the ID is generated and the parent exists, which cannot fail). An
+  existing `ItemID` (`ErrItemExists`) or an unknown parent (`ErrNoItem`)
+  no longer logs a warning and returns `""`, which callers could take for
+  the root, or inserts under the root. `Delete`, `Detach`, `Move`,
+  `SetItemText`, `SetItemValues`, `SetCellValue`, `SetItemOpen`,
+  `SelectionSet/Add/Remove/Toggle`, `SetFocus`, `See`, `SortChildren`,
+  `TagAdd`, `TagRemove`, `ColumnConfigure` and `HeadingConfigure` return
+  an `error` wrapping `ErrNoItem`, `ErrNoColumn`, `ErrAncestry` (moving
+  an item under itself) or `ErrRootItem` (deleting or detaching the root).
+  Calls that list several items check all of them first, so a call that
+  fails changes nothing. Before, unknown IDs were skipped and the rest
+  applied. `Children` of an unknown item is nil, not the root's children.
+  Existing statement calls still compile.
 - **spinbox, ttk spinbox: the arrow buttons show the normal pointer.** The
   text cursor (I-beam) now shows only over the text, as in Tk. The
   classic spinbox picks the cursor for each element as the pointer moves,

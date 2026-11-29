@@ -82,8 +82,11 @@ func main() {
 			if err != nil {
 				continue
 			}
-			id := tv.Insert(node, -1, ttk.ItemText(name), ttk.ItemID(f),
+			id, err := tv.Insert(node, -1, ttk.ItemText(name), ttk.ItemID(f),
 				ttk.ItemImage(demohelper.FileIcon(f, 16)))
+			if err != nil {
+				continue
+			}
 			switch {
 			case st.IsDir():
 				tv.Insert(id, 0, ttk.ItemText("dummy"), ttk.ItemID(f+"/\x00dummy"))
@@ -105,7 +108,7 @@ func main() {
 
 	// populateRoots: one closed node per [file volumes] entry. Tcl 9 also
 	// lists its //zipfs:/ volume, which has no counterpart here.
-	root := tv.Insert("", -1, ttk.ItemText("/"), ttk.ItemID("/"),
+	root, _ := tv.Insert("", -1, ttk.ItemText("/"), ttk.ItemID("/"),
 		ttk.ItemImage(demohelper.FileIcon("/", 16)))
 	populateTree(root, "/")
 

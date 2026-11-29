@@ -2423,9 +2423,11 @@ tv.HeadingConfigure("#0", ttk.HeadText("Name"))
 tv.HeadingConfigure("size", ttk.HeadText("Size"), ttk.HeadCommand(sortBySize))
 tv.ColumnConfigure("size", ttk.ColWidth(80), ttk.ColAnchor(option.AnchorE))
 
-dir := tv.Insert("", -1, ttk.ItemText("src"), ttk.ItemOpen(true)) // "" = root, -1 = append
-tv.Insert(dir, -1, ttk.ItemID("src/main.go"), ttk.ItemText("main.go"),
-	ttk.ItemValues("2.1 KB", "today"), ttk.ItemImage(fileIcon))
+dir, _ := tv.Insert("", -1, ttk.ItemText("src"), ttk.ItemOpen(true)) // "" = root, -1 = append
+if _, err := tv.Insert(dir, -1, ttk.ItemID("src/main.go"), ttk.ItemText("main.go"),
+	ttk.ItemValues("2.1 KB", "today"), ttk.ItemImage(fileIcon)); err != nil {
+	log.Print(err) // ttk.ErrItemExists: the ID is taken
+}
 
 tv.OnSelect = func() { log.Print(tv.Selection()) }
 tv.OnOpen = func(id string) { loadChildrenLazily(id) }
@@ -2437,7 +2439,12 @@ Other operations: `Delete`, `Move`, `Children`, `Parent`, `Item(id)` (returns
 the `*ttk.TreeItem` with `Text`, `Values`, `Open`, …), `SetItemText`,
 `SetItemValues`, `SetItemOpen`, `CellValue`/`SetCellValue`, `Next`, `Prev`,
 `Index`, `Detach` (and `Move` to put an item back), `SelectionSet/Add/Remove/Toggle`,
-`See`, `SortChildren`, `SetSortIndicator`, `SetStripe`. `TreeviewDisplayColumns`
+`See`, `SortChildren`, `SetSortIndicator`, `SetStripe`. Where Tk raises an
+error, the calls return one and change nothing: an unknown item wraps
+`ttk.ErrNoItem`, an unknown column `ttk.ErrNoColumn`, a taken `ItemID`
+`ttk.ErrItemExists`, moving an item under itself `ttk.ErrAncestry`, deleting
+or detaching the root (`""`) `ttk.ErrRootItem`. An `Insert` with generated
+IDs under an item that exists cannot fail. `TreeviewDisplayColumns`
 picks and orders the data columns shown. Scroll it like any other widget
 (`TreeviewYScrollCommand`/`TreeviewXScrollCommand`, `YViewMoveTo`, `XViewScroll`, …).
 
@@ -2580,7 +2587,7 @@ func main() {
 		"Ice giants":    {{"Uranus", 28, 25362}, {"Neptune", 16, 24622}},
 	}
 	for _, g := range []string{"Inner planets", "Gas giants", "Ice giants"} {
-		parent := tv.Insert("", -1, ttk.ItemText(g), ttk.ItemOpen(true))
+		parent, _ := tv.Insert("", -1, ttk.ItemText(g), ttk.ItemOpen(true))
 		for _, p := range groups[g] {
 			tv.Insert(parent, -1,
 				ttk.ItemID(p.name),
