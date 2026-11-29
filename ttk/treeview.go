@@ -47,6 +47,7 @@ type TreeItem struct {
 	Text     string   // tree column (#0) text
 	Values   []string // data column values
 	Open     bool
+	Hidden   bool // -hidden: left out of the view with its descendants
 	Tags     []string
 	Image    widget.WidgetImage // optional icon shown in tree column
 }
@@ -324,6 +325,12 @@ func ItemValues(vals ...string) ItemOption {
 // ItemOpen sets whether the item is expanded.
 func ItemOpen(open bool) ItemOption {
 	return func(item *TreeItem) { item.Open = open }
+}
+
+// ItemHidden sets -hidden: a hidden item and its descendants are not
+// shown, but stay in the tree.
+func ItemHidden(hidden bool) ItemOption {
+	return func(item *TreeItem) { item.Hidden = hidden }
 }
 
 // ItemID sets a custom item ID.
@@ -709,6 +716,20 @@ func (tv *Treeview) SetItemOpen(id string, open bool) error {
 		tv.OnClose(id)
 	}
 	tv.scheduleRedisplay()
+	return nil
+}
+
+// SetItemHidden sets -hidden; hiding the root ("") hides every item. An
+// unknown item is an error wrapping ErrNoItem.
+func (tv *Treeview) SetItemHidden(id string, hidden bool) error {
+	item, err := tv.findItem(id)
+	if err != nil {
+		return err
+	}
+	if item.Hidden != hidden {
+		item.Hidden = hidden
+		tv.scheduleRedisplay()
+	}
 	return nil
 }
 
@@ -1334,11 +1355,16 @@ func (tv *Treeview) syncDisplayList() {
 
 func (tv *Treeview) rebuildDisplayList() {
 	tv.displayList = tv.displayList[:0]
-	tv.walkChildren(tv.root, 0)
+	if !tv.root.Hidden {
+		tv.walkChildren(tv.root, 0)
+	}
 }
 
 func (tv *Treeview) walkChildren(parent *TreeItem, depth int) {
 	for _, child := range parent.Children {
+		if child.Hidden { // UpdatePositionItem: no row for it or below it
+			continue
+		}
 		tv.displayList = append(tv.displayList, displayEntry{item: child, depth: depth})
 		if child.Open && len(child.Children) > 0 {
 			tv.walkChildren(child, depth+1)

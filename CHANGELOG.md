@@ -5,6 +5,12 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk treeview: hidden items, as in Tk 9.** `ItemHidden(true)` on
+  `Insert` and `SetItemHidden` port `item -hidden`: a hidden item and its
+  descendants are left out of the view (rows, scrolling, stripes, `BBox`,
+  `Identify*`) but stay in the tree; hiding the root `""` hides every
+  item. As in Tk, Shift-click ranges and the arrow keys still pass
+  through hidden items.
 - **ttk treeview: frozen columns and rows, as in Tk 9.**
   `TreeviewTitleColumns(n)` (`-titlecolumns`) keeps the first n display
   columns from scrolling horizontally, and `TreeviewTitleItems(n)`

@@ -188,6 +188,7 @@ counterpart and shows "none (takigo)". Regenerate with
 | `FrameOption` | `ttk.FrameWidth` | `v L` | `-width` |
 | `HeadingOption` | `ttk.HeadAnchor` | `a option.Anchor` | `-headanchor` |
 | `HeadingOption` | `ttk.HeadText` | `text string` | `-headtext` |
+| `ItemOption` | `ttk.ItemHidden` | `hidden bool` | `-itemhidden` |
 | `ItemOption` | `ttk.ItemID` | `id string` | `-itemid` |
 | `ItemOption` | `ttk.ItemImage` | `img widget.WidgetImage` | `-itemimage` |
 | `ItemOption` | `ttk.ItemOpen` | `open bool` | `-itemopen` |
