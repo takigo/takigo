@@ -119,12 +119,12 @@ func (tv *Treeview) handleButtonPress(ev *event.Event) {
 	switch {
 	case ev.State&platform.ShiftMask != 0:
 		if id != "" {
-			tv.selectOp(id, selectExtend)
+			tv.selectOp(id, tv.identifyCell(x, y), selectExtend)
 		}
 		return
 	case ev.State&platform.ControlMask != 0:
 		if id != "" {
-			tv.selectOp(id, selectToggle)
+			tv.selectOp(id, tv.identifyCell(x, y), selectToggle)
 		}
 		return
 	}
@@ -137,7 +137,7 @@ func (tv *Treeview) handleButtonPress(ev *event.Event) {
 		col, _ := tv.columnAt(x)
 		tv.press = treeviewPress{mode: pressResize, heading: col}
 	case RegionTree, RegionCell:
-		tv.selectOp(id, selectChoose)
+		tv.selectOp(id, tv.identifyCell(x, y), selectChoose)
 		if tv.IdentifyElement(x, y) == "Treeitem.indicator" {
 			tv.toggle(id)
 		}
@@ -192,21 +192,26 @@ func (tv *Treeview) handleKeyPress(ev *event.Event) {
 		}
 	case platform.XK_Home:
 		if tv.syncDisplayList(); len(tv.displayList) > 0 {
-			tv.selectOp(tv.displayList[0].item.ID, selectChoose)
+			id := tv.displayList[0].item.ID
+			tv.selectOp(id, tv.keyCell(id, tv.anchorColumn()), selectChoose)
 		}
 	case platform.XK_End:
 		if tv.syncDisplayList(); len(tv.displayList) > 0 {
-			tv.selectOp(tv.displayList[len(tv.displayList)-1].item.ID, selectChoose)
+			id := tv.displayList[len(tv.displayList)-1].item.ID
+			tv.selectOp(id, tv.keyCell(id, tv.anchorColumn()), selectChoose)
 		}
 	}
 }
 
-// keynav ports Keynav for -selecttype item.
+// keynav ports Keynav: Left and Right open and close items, or with
+// -selecttype cell move between the columns.
 func (tv *Treeview) keynav(dir platform.KeySym) {
 	focus := tv.focus
 	if focus == "" {
 		return
 	}
+	cells := tv.selectType == TreeSelectCell
+	colAnchor := tv.anchorColumn()
 	isOpen := func(id string) bool {
 		item := tv.items[id]
 		return item != nil && item.Open && len(item.Children) > 0
@@ -236,17 +241,64 @@ func (tv *Treeview) keynav(dir platform.KeySym) {
 			focus = down
 		}
 	case platform.XK_Left:
-		if isOpen(focus) {
+		switch {
+		case cells:
+			// colAnchor is "#n", as identify cell gives it.
+			firstCol := 1
+			if tv.showTree {
+				firstCol = 0
+			}
+			if n, err := strconv.Atoi(colAnchor[1:]); err == nil && n > firstCol {
+				colAnchor = "#" + strconv.Itoa(n-1)
+			}
+		case isOpen(focus):
 			tv.closeItem(focus)
-		} else {
+		default:
 			focus = tv.Parent(focus)
 		}
 	case platform.XK_Right:
-		tv.openItem(focus)
+		if cells {
+			// Keynav stops at [llength -columns]-1, one short of the last
+			// shown column; this goes up to it.
+			if n, err := strconv.Atoi(colAnchor[1:]); err == nil && n < len(tv.dataDisplayColumns()) {
+				colAnchor = "#" + strconv.Itoa(n+1)
+			}
+		} else {
+			tv.openItem(focus)
+		}
 	}
 	if focus != "" {
-		tv.selectOp(focus, selectChoose)
+		tv.selectOp(focus, tv.keyCell(focus, colAnchor), selectChoose)
 	}
+}
+
+// identifyCell is IdentifyCell in treeview.tcl: the cell at x, y with
+// -selecttype cell, else no cell.
+func (tv *Treeview) identifyCell(x, y int) *Cell {
+	if tv.selectType != TreeSelectCell {
+		return nil
+	}
+	if c, ok := tv.IdentifyCell(x, y); ok {
+		return &c
+	}
+	return nil
+}
+
+// anchorColumn is the column of State(cellAnchor), "#1" when unset.
+func (tv *Treeview) anchorColumn() string {
+	if c := tv.cellAnchor.Column; len(c) > 1 && c[0] == '#' {
+		return c
+	}
+	return "#1"
+}
+
+// keyCell is the cell a key selects: with -selecttype cell the item's
+// cell in column col, else none.
+func (tv *Treeview) keyCell(id, col string) *Cell {
+	if tv.selectType != TreeSelectCell {
+		return nil
+	}
+	return &Cell{id, col}
 }
 
 // openItem ports OpenItem: focus the item, send <<TreeviewOpen>>, open it.
@@ -284,30 +336,46 @@ const (
 	selectToggle
 )
 
-// selectOp ports SelectOp and the select.<op>.<selectmode> procedures.
-func (tv *Treeview) selectOp(id string, op selectOperation) {
+// selectOp ports SelectOp and the select.<op>.<selectmode> procedures;
+// cell is nil unless -selecttype is cell.
+func (tv *Treeview) selectOp(id string, cell *Cell, op selectOperation) {
 	switch {
 	case tv.selectMode == TreeSelectNone:
-		tv.SetFocus(id)
-		tv.See(id)
+		_ = tv.SetFocus(id)
+		_ = tv.See(id)
 	case tv.selectMode == TreeSelectBrowse || op == selectChoose:
-		tv.browseTo(id)
+		tv.browseTo(id, cell)
+	case op == selectToggle && cell != nil:
+		_ = tv.CellSelectionToggle(*cell)
+		tv.cellAnchor, tv.anchorOp = *cell, cellAdd
 	case op == selectToggle:
-		tv.SelectionToggle(id)
+		_ = tv.SelectionToggle(id)
+	case cell != nil: // extend
+		if tv.cellAnchor.Item != "" && tv.items[tv.cellAnchor.Item] != nil {
+			_ = tv.cellSelectRange(tv.anchorOp, tv.cellAnchor, *cell)
+		} else {
+			tv.browseTo(id, cell)
+		}
 	default: // extend
 		if anchor := tv.focus; anchor != "" && tv.items[anchor] != nil {
-			tv.SelectionSet(tv.between(anchor, id)...)
+			_ = tv.SelectionSet(tv.between(anchor, id)...)
 		} else {
-			tv.browseTo(id)
+			tv.browseTo(id, nil)
 		}
 	}
 }
 
-// browseTo ports BrowseTo: see, focus and select the item.
-func (tv *Treeview) browseTo(id string) {
-	tv.See(id)
-	tv.SetFocus(id)
-	tv.SelectionSet(id)
+// browseTo ports BrowseTo: see and focus the item, select it or the cell.
+func (tv *Treeview) browseTo(id string, cell *Cell) {
+	_ = tv.See(id)
+	_ = tv.SetFocus(id)
+	tv.cellAnchor, tv.anchorOp = Cell{}, cellSet
+	if cell != nil {
+		tv.cellAnchor = *cell
+		_ = tv.CellSelectionSet(*cell)
+	} else {
+		_ = tv.SelectionSet(id)
+	}
 }
 
 // between ports ttk::treeview::between: the items from a to b inclusive,

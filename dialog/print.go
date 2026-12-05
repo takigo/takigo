@@ -266,7 +266,7 @@ func Print(parent widget.Caregiver, w widget.Widget) error {
 				state += ". (" + r + ")"
 			}
 		}
-		id := tv.Insert("", -1, ttk.ItemValues(p, info["printer-location"], state))
+		id, _ := tv.Insert("", -1, ttk.ItemValues(p, info["printer-location"], state))
 		if p == dlg.printer {
 			tv.SelectionSet(id)
 		}

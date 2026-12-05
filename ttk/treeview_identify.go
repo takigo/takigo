@@ -5,6 +5,7 @@ package ttk
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/takigo/takigo/screenunit"
@@ -48,13 +49,20 @@ func halo() int { return int(math.Round(4 * float64(screenunit.ScalingPct()) / 1
 // of its right edge, counting the separator's halo as the column's.
 func (tv *Treeview) columnAt(x int) (*TreeColumn, int) {
 	h := halo()
-	xpos := treeviewFieldBorder - tv.xFirst
-	for _, col := range tv.shownColumns() {
+	nt := tv.titleCount()
+	xpos := treeviewFieldBorder
+	if nt == 0 {
+		xpos -= tv.xFirst
+	}
+	for i, col := range tv.shownColumns() {
 		next := xpos + col.Width
 		if xpos <= x && x <= next+h {
 			return col, next
 		}
 		xpos = next
+		if i+1 == nt {
+			xpos -= tv.xFirst
+		}
 	}
 	return nil, 0
 }
@@ -66,7 +74,7 @@ func (tv *Treeview) rowAt(y int) int {
 	if y < area.Y || tv.rowHeight <= 0 {
 		return -1
 	}
-	if i := tv.topIndex + (y-area.Y)/tv.rowHeight; i < len(tv.displayList) {
+	if i := tv.rowOnScreen((y - area.Y) / tv.rowHeight); i < len(tv.displayList) {
 		return i
 	}
 	return -1
@@ -183,8 +191,8 @@ func (tv *Treeview) BBox(id string, column string) (x, y, width, height int, ok 
 	if row < 0 {
 		return 0, 0, 0, 0, false
 	}
-	dispRow := row - tv.topIndex
-	if dispRow < 0 || dispRow > tv.visibleRows() {
+	dispRow := tv.screenRow(row)
+	if dispRow < 0 {
 		return 0, 0, 0, 0, false
 	}
 	area := tv.itemArea()
@@ -196,16 +204,15 @@ func (tv *Treeview) BBox(id string, column string) (x, y, width, height int, ok 
 	if col == nil {
 		return 0, 0, 0, 0, false
 	}
-	found := false
-	for _, c := range tv.shownColumns() {
-		if c == col {
-			found = true
-			break
-		}
+	i := slices.Index(tv.shownColumns(), col)
+	if i < 0 {
+		return 0, 0, 0, 0, false
+	}
+	for _, c := range tv.shownColumns()[:i] {
 		x += c.Width
 	}
-	if !found {
-		return 0, 0, 0, 0, false
+	if i < tv.titleCount() {
+		x += tv.xFirst // a title column does not scroll
 	}
 	width = col.Width
 	if col == tv.column0 {

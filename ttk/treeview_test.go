@@ -1,6 +1,7 @@
 package ttk_test
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"testing"
@@ -17,10 +18,10 @@ import (
 func TestTreeviewStructure(t *testing.T) {
 	app := testutil.NewTestApp(t)
 	tv := ttk.NewTreeview(app, "tv", ttk.TreeviewColumns("a", "b"))
-	p := tv.Insert("", -1, ttk.ItemID("p"))
-	c1 := tv.Insert(p, -1, ttk.ItemID("c1"))
-	c2 := tv.Insert(p, -1, ttk.ItemID("c2"), ttk.ItemValues("x"))
-	q := tv.Insert("", -1, ttk.ItemID("q"))
+	p := mustInsert(t, tv, "", -1, ttk.ItemID("p"))
+	c1 := mustInsert(t, tv, p, -1, ttk.ItemID("c1"))
+	c2 := mustInsert(t, tv, p, -1, ttk.ItemID("c2"), ttk.ItemValues("x"))
+	q := mustInsert(t, tv, "", -1, ttk.ItemID("q"))
 
 	if tv.Next(c1) != c2 || tv.Prev(c2) != c1 || tv.Next(c2) != "" || tv.Prev(p) != "" {
 		t.Errorf("next/prev: next(c1)=%q prev(c2)=%q next(c2)=%q prev(p)=%q",
@@ -81,8 +82,8 @@ func TestTreeviewStructure(t *testing.T) {
 func TestTreeviewTags(t *testing.T) {
 	app := testutil.NewTestApp(t)
 	tv := ttk.NewTreeview(app, "tv")
-	a := tv.Insert("", -1, ttk.ItemTags("red"))
-	b := tv.Insert("", -1)
+	a := mustInsert(t, tv, "", -1, ttk.ItemTags("red"))
+	b := mustInsert(t, tv, "", -1)
 	tv.TagAdd("blue", a, b)
 	tv.TagConfigure("green", ttk.TagForeground(0x00ff00))
 
@@ -114,8 +115,8 @@ func TestTreeviewIdentifyAndBBox(t *testing.T) {
 	for _, id := range []string{"a", "b", "c"} {
 		tv.ColumnConfigure(id, ttk.ColWidth(50), ttk.ColStretch(false))
 	}
-	p := tv.Insert("", -1, ttk.ItemText("parent"), ttk.ItemOpen(true))
-	c := tv.Insert(p, -1, ttk.ItemText("child"), ttk.ItemValues("va", "vb", "vc"))
+	p := mustInsert(t, tv, "", -1, ttk.ItemText("parent"), ttk.ItemOpen(true))
+	c := mustInsert(t, tv, p, -1, ttk.ItemText("child"), ttk.ItemValues("va", "vb", "vc"))
 	place.Place(tv, place.X(0), place.Y(0), place.Width(202), place.Height(200))
 
 	type result struct {
@@ -192,8 +193,8 @@ func TestTreeviewIdentifyAndBBox(t *testing.T) {
 func TestTreeviewEvents(t *testing.T) {
 	app := testutil.NewTestApp(t)
 	tv := ttk.NewTreeview(app, "tv")
-	p := tv.Insert("", -1, ttk.ItemTags("hot"))
-	tv.Insert(p, -1)
+	p := mustInsert(t, tv, "", -1, ttk.ItemTags("hot"))
+	mustInsert(t, tv, p, -1)
 	place.Place(tv, place.X(0), place.Y(0), place.Width(200), place.Height(200))
 
 	var events []string
@@ -237,5 +238,89 @@ func TestTreeviewEvents(t *testing.T) {
 	}
 	if len(tagged) < 3 {
 		t.Errorf("tag bindings saw %v, want two key presses and a button press", tagged)
+	}
+}
+
+// mustInsert is Treeview.Insert for a test that expects it to succeed.
+func mustInsert(t *testing.T, tv *ttk.Treeview, parent string, index int, opts ...ttk.ItemOption) string {
+	t.Helper()
+	id, err := tv.Insert(parent, index, opts...)
+	if err != nil {
+		t.Fatalf("Insert(%q): %v", parent, err)
+	}
+	return id
+}
+
+// The item and column calls report what ttkTreeview.c raises, and a call
+// that fails changes nothing.
+func TestTreeviewErrors(t *testing.T) {
+	app := testutil.NewTestApp(t)
+	tv := ttk.NewTreeview(app, "tv", ttk.TreeviewColumns("a"))
+	p := mustInsert(t, tv, "", -1, ttk.ItemID("p"))
+	c := mustInsert(t, tv, p, -1, ttk.ItemID("c"))
+	q := mustInsert(t, tv, "", -1, ttk.ItemID("q"))
+	if err := tv.SelectionSet(q); err != nil {
+		t.Fatalf("SelectionSet(q): %v", err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{"Delete unknown", tv.Delete(c, "nope"), ttk.ErrNoItem},
+		{"Delete root", tv.Delete(q, ""), ttk.ErrRootItem},
+		{"Detach unknown", tv.Detach(c, "nope"), ttk.ErrNoItem},
+		{"Detach root", tv.Detach(""), ttk.ErrRootItem},
+		{"Move unknown item", tv.Move("nope", "", 0), ttk.ErrNoItem},
+		{"Move unknown parent", tv.Move(c, "nope", 0), ttk.ErrNoItem},
+		{"Move under itself", tv.Move(p, p, 0), ttk.ErrAncestry},
+		{"Move under a descendant", tv.Move(p, c, 0), ttk.ErrAncestry},
+		{"Move root", tv.Move("", p, 0), ttk.ErrAncestry},
+		{"SelectionSet unknown", tv.SelectionSet(c, "nope"), ttk.ErrNoItem},
+		{"SelectionAdd unknown", tv.SelectionAdd(c, "nope"), ttk.ErrNoItem},
+		{"SelectionRemove unknown", tv.SelectionRemove(q, "nope"), ttk.ErrNoItem},
+		{"SelectionToggle unknown", tv.SelectionToggle(q, "nope"), ttk.ErrNoItem},
+		{"SetFocus unknown", tv.SetFocus("nope"), ttk.ErrNoItem},
+		{"SetItemText unknown", tv.SetItemText("nope", "x"), ttk.ErrNoItem},
+		{"SetItemValues unknown", tv.SetItemValues("nope", "x"), ttk.ErrNoItem},
+		{"SetItemOpen unknown", tv.SetItemOpen("nope", true), ttk.ErrNoItem},
+		{"SetCellValue unknown item", tv.SetCellValue("nope", "a", "x"), ttk.ErrNoItem},
+		{"SetCellValue unknown column", tv.SetCellValue(c, "zz", "x"), ttk.ErrNoColumn},
+		{"See unknown", tv.See("nope"), ttk.ErrNoItem},
+		{"SortChildren unknown", tv.SortChildren("nope", func(a, b *ttk.TreeItem) bool { return false }), ttk.ErrNoItem},
+		{"TagAdd unknown", tv.TagAdd("t", c, "nope"), ttk.ErrNoItem},
+		{"TagRemove unknown", tv.TagRemove("t", "nope"), ttk.ErrNoItem},
+		{"ColumnConfigure unknown", tv.ColumnConfigure("zz", ttk.ColWidth(10)), ttk.ErrNoColumn},
+		{"HeadingConfigure unknown", tv.HeadingConfigure("#5", ttk.HeadText("x")), ttk.ErrNoColumn},
+	} {
+		if !errors.Is(tc.err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", tc.name, tc.err, tc.want)
+		}
+	}
+	if err := tv.SetCellValue(c, "#0", "x"); err == nil {
+		t.Error("SetCellValue(#0) succeeded, want an error")
+	}
+
+	if !tv.Exists(c) || !tv.Exists(q) || tv.Parent(c) != p || tv.IsDetached(c) {
+		t.Errorf("a refused Delete/Detach/Move changed the tree: c exists %v, q exists %v, parent(c) %q",
+			tv.Exists(c), tv.Exists(q), tv.Parent(c))
+	}
+	if got := tv.Selection(); !slices.Equal(got, []string{q}) {
+		t.Errorf("Selection after refused calls = %v, want [q]", got)
+	}
+	if tv.Focus() != "" || tv.HasTag(c, "t") {
+		t.Errorf("refused calls changed focus %q or tagged c", tv.Focus())
+	}
+	if got := tv.Children("nope"); got != nil {
+		t.Errorf("Children(unknown) = %v, want nil", got)
+	}
+
+	// Listing an item twice, or with its ancestor, still deletes once.
+	if err := tv.Delete(p, c, p); err != nil || tv.Exists(p) || tv.Exists(c) {
+		t.Errorf("Delete(p, c, p) = %v; p exists %v, c exists %v", err, tv.Exists(p), tv.Exists(c))
+	}
+	if err := tv.SetFocus(""); err != nil {
+		t.Errorf(`SetFocus("") = %v, want nil`, err)
 	}
 }

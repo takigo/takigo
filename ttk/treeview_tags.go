@@ -3,6 +3,7 @@
 package ttk
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/takigo/takigo/event"
@@ -108,34 +109,39 @@ func (tv *Treeview) TagDelete(names ...string) {
 // TagNames returns the tags that exist, in creation order.
 func (tv *Treeview) TagNames() []string { return slices.Clone(tv.tagOrder) }
 
-// TagAdd adds the tag to the items.
-func (tv *Treeview) TagAdd(name string, ids ...string) {
+// TagAdd adds the tag to the items. An unknown ID is an error wrapping
+// ErrNoItem and tags nothing.
+func (tv *Treeview) TagAdd(name string, ids ...string) error {
+	items, err := tv.findItems(ids)
+	if err != nil {
+		return err
+	}
 	tv.tag(name)
-	for _, id := range ids {
-		if item := tv.items[id]; item != nil && item != tv.root && !slices.Contains(item.Tags, name) {
+	for _, item := range items {
+		if item != tv.root && !slices.Contains(item.Tags, name) {
 			item.Tags = append(item.Tags, name)
 		}
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // TagRemove removes the tag from the items, or from every item when no
-// IDs are given.
-func (tv *Treeview) TagRemove(name string, ids ...string) {
-	drop := func(item *TreeItem) {
-		item.Tags = slices.DeleteFunc(item.Tags, func(n string) bool { return n == name })
+// IDs are given. An unknown ID is an error wrapping ErrNoItem and untags
+// nothing.
+func (tv *Treeview) TagRemove(name string, ids ...string) error {
+	items, err := tv.findItems(ids)
+	if err != nil {
+		return err
 	}
 	if len(ids) == 0 {
-		for _, item := range tv.items {
-			drop(item)
-		}
+		items = slices.Collect(maps.Values(tv.items))
 	}
-	for _, id := range ids {
-		if item := tv.items[id]; item != nil {
-			drop(item)
-		}
+	for _, item := range items {
+		item.Tags = slices.DeleteFunc(item.Tags, func(n string) bool { return n == name })
 	}
 	tv.scheduleRedisplay()
+	return nil
 }
 
 // TagHas returns the items with the tag, in tree order.

@@ -1,6 +1,7 @@
 package ttk
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/takigo/takigo/draw"
@@ -70,13 +71,15 @@ func (tv *Treeview) Display() {
 	fgR, fgG, fgB := colorToRGB16(fg)
 	selFgR, selFgG, selFgB := colorToRGB16(selFg)
 
+	shown := tv.shownColumns()
+	nTitle, titleW := tv.titleCount(), tv.titleWidth()
+
 	// --- Draw headings ---
 	if tv.showHeadings {
 		headBg := LookupColor(tv.Context.Style, "-background", tv.State, 0xd9d9d9)
 		border := draw.NewBorderFromPixel(headBg)
 
-		colX := x0
-		for _, col := range tv.shownColumns() {
+		heading := func(col *TreeColumn, colX int) {
 			draw.Fill3DRectangle(d, pixDrawable, gc, border,
 				colX, 0, col.Width, tv.headingHeight, 1, option.ReliefRaised)
 			sorted := tv.sortInd != nil && tv.sortInd.columnID == col.ID
@@ -94,24 +97,37 @@ func (tv *Treeview) Display() {
 			if sorted {
 				tv.drawSortIndicator(d, pixDrawable, gc, colX+col.Width-14, tv.headingHeight/2, tv.sortInd.reverse, fg)
 			}
+		}
+
+		// DrawHeadings: the scrolled headings, then the title ones over them.
+		colX := x0 + titleW
+		for _, col := range shown[nTitle:] {
+			if colX+col.Width > titleW {
+				heading(col, colX)
+			}
+			colX += col.Width
+		}
+		end := max(colX, titleW)
+		colX = 0
+		for _, col := range shown[:nTitle] {
+			heading(col, colX)
 			colX += col.Width
 		}
 
 		// Fill remainder of heading row.
-		if colX < width {
+		if end < width {
 			draw.Fill3DRectangle(d, pixDrawable, gc, border,
-				colX, 0, width-colX, tv.headingHeight, 1, option.ReliefRaised)
+				end, 0, width-end, tv.headingHeight, 1, option.ReliefRaised)
 		}
 	}
 
 	// Stripe color: slightly darker than field background.
 	stripeBg := darkenFieldColor(fieldBg, 13)
-	dataCols := tv.dataDisplayColumns()
 
 	// --- Draw items ---
 	visRows := tv.visibleRows()
 	for i := range visRows {
-		idx := tv.topIndex + i
+		idx := tv.rowOnScreen(i)
 		if idx >= len(tv.displayList) {
 			break
 		}
@@ -159,13 +175,24 @@ func (tv *Treeview) Display() {
 			}
 		}
 
-		colX := x0
+		// A selected cell redraws the row background over its column
+		// with the selected look (DrawCells, DrawItem).
+		cellSel := tv.cellSel[item.ID]
+		cellLook := func(col *TreeColumn, x int) (bg, pixel uint64, r, g, b uint16) {
+			if isSelected || !slices.Contains(cellSel, col) {
+				return rowBg, textPixel, textR, textG, textB
+			}
+			d.SetForeground(gc, selBg)
+			d.FillRectangle(pixDrawable, gc, x, rowY, uint(max(col.Width, 0)), uint(tv.rowHeight))
+			return selBg, selFg, selFgR, selFgG, selFgB
+		}
 
 		// Tree column: the Item layout (ttkTreeview.c) in a parcel indented
 		// by depth*indent: Treeitem.indicator (-indicatorsize 9p, odd, plus
 		// -indicatormargins {1.5p 1.5p 3p 1.5p}) packed left even for leaves,
 		// then Treeitem.image packed left (anchor w), then Treeitem.text.
-		if tv.showTree {
+		drawTree := func(colX int) {
+			rowBg, textPixel, textR, textG, textB := cellLook(tv.column0, colX)
 			parcelX := colX + depth*tv.indent
 			indSize, ml, mt, mr, mb := indicatorMetrics()
 			if len(item.Children) > 0 {
@@ -185,28 +212,46 @@ func (tv *Treeview) Display() {
 				textStartX += imgW
 			}
 
-			// Draw item text.
 			if item.Text != "" {
 				textY := rowY + (tv.rowHeight-im.Linespace())/2 + im.Ascent
 				maxW := tv.column0.Width - (textStartX - colX) - 4
 				tv.drawClippedText(itemFont, pixDrawable, textStartX, textY, maxW,
 					item.Text, textPixel, textR, textG, textB)
 			}
-
-			colX += tv.column0.Width
 		}
-
-		// Data columns.
-		for _, col := range dataCols {
+		drawColumn := func(col *TreeColumn, colX int) {
+			if col == tv.column0 {
+				drawTree(colX)
+				return
+			}
 			val := ""
 			if col.index < len(item.Values) {
 				val = item.Values[col.index]
 			}
+			_, textPixel, textR, textG, textB := cellLook(col, colX)
 			if val != "" {
 				tv.drawAlignedText(itemFont, pixDrawable, colX+cellPadding, rowY, col.Width-2*cellPadding,
 					tv.rowHeight, val, col.Anchor, textPixel, textR, textG, textB)
 			}
+		}
+
+		// DrawItem: the scrolled columns, then the row background and the
+		// title columns over them.
+		colX := x0 + titleW
+		for _, col := range shown[nTitle:] {
+			if colX+col.Width >= titleW {
+				drawColumn(col, colX)
+			}
 			colX += col.Width
+		}
+		if nTitle > 0 {
+			d.SetForeground(gc, rowBg)
+			d.FillRectangle(pixDrawable, gc, 0, rowY, uint(titleW), uint(tv.rowHeight))
+			colX = 0
+			for _, col := range shown[:nTitle] {
+				drawColumn(col, colX)
+				colX += col.Width
+			}
 		}
 
 		// Focus dotted rectangle.
@@ -219,12 +264,18 @@ func (tv *Treeview) Display() {
 	// Draw column separator lines in item area (only for columns with Separator set).
 	if itemAreaH > 0 {
 		sepColor := LookupColor(tv.Context.Style, "-bordercolor", tv.State, 0xa0a0a0)
-		colX := x0
-		for _, col := range tv.shownColumns() {
-			colX += col.Width
+		right := 0
+		for i, col := range shown {
+			right += col.Width
+			x := right
+			if i >= nTitle {
+				if x -= tv.xFirst; x < titleW {
+					continue
+				}
+			}
 			if col.Separator {
 				d.SetForeground(gc, sepColor)
-				d.DrawLine(pixDrawable, gc, colX-1, itemAreaY, colX-1, height)
+				d.DrawLine(pixDrawable, gc, x-1, itemAreaY, x-1, height)
 			}
 		}
 	}

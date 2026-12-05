@@ -302,6 +302,8 @@ var openItem = func(id string) {}
 ### 79
 var tv *ttk.Treeview
 ### 80
+var tv *ttk.Treeview
+### 81
 var app *takigo.App
 var f *ttk.Frame
 PRE

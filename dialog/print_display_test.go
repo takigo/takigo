@@ -22,7 +22,7 @@ func TestPrinterListScrollbar(t *testing.T) {
 	sy := ttk.NewScrollbar(pf, "sy", ttk.ScrollbarCommand(widget.ScrollY(tv)))
 	tv.YScrollCmd = autoscroll(sy, grid.Row(0), grid.Column(1), grid.Sticky(grid.NS))
 	for i := range 10 {
-		tv.Insert("", -1, ttk.ItemValues(fmt.Sprintf("printer%d", i)))
+		_, _ = tv.Insert("", -1, ttk.ItemValues(fmt.Sprintf("printer%d", i)))
 	}
 	grid.Grid(tv, grid.Row(0), grid.Column(0), grid.Sticky(grid.NSEW))
 	app.UpdateIdleTasks()

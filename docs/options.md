@@ -188,6 +188,7 @@ counterpart and shows "none (takigo)". Regenerate with
 | `FrameOption` | `ttk.FrameWidth` | `v L` | `-width` |
 | `HeadingOption` | `ttk.HeadAnchor` | `a option.Anchor` | `-headanchor` |
 | `HeadingOption` | `ttk.HeadText` | `text string` | `-headtext` |
+| `ItemOption` | `ttk.ItemHidden` | `hidden bool` | `-itemhidden` |
 | `ItemOption` | `ttk.ItemID` | `id string` | `-itemid` |
 | `ItemOption` | `ttk.ItemImage` | `img widget.WidgetImage` | `-itemimage` |
 | `ItemOption` | `ttk.ItemOpen` | `open bool` | `-itemopen` |
@@ -271,8 +272,11 @@ counterpart and shows "none (takigo)". Regenerate with
 | `TreeviewOption` | `ttk.TreeviewDisplayColumns` | `ids ...string` | `-displaycolumns` |
 | `TreeviewOption` | `ttk.TreeviewHeight` | `rows int` | `-height` |
 | `TreeviewOption` | `ttk.TreeviewSelectMode` | `mode TreeSelectMode` | `-selectmode` |
+| `TreeviewOption` | `ttk.TreeviewSelectType` | `t TreeSelectType` | `-selecttype` |
 | `TreeviewOption` | `ttk.TreeviewShow` | `parts ...string` | `-show` |
 | `TreeviewOption` | `ttk.TreeviewStyle` | `name string` | `-style` |
+| `TreeviewOption` | `ttk.TreeviewTitleColumns` | `n int` | `-titlecolumns` |
+| `TreeviewOption` | `ttk.TreeviewTitleItems` | `n int` | `-titleitems` |
 
 ## widget/button
 

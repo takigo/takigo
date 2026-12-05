@@ -5,6 +5,43 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk treeview: hidden items, as in Tk 9.** `ItemHidden(true)` on
+  `Insert` and `SetItemHidden` port `item -hidden`: a hidden item and its
+  descendants are left out of the view (rows, scrolling, stripes, `BBox`,
+  `Identify*`) but stay in the tree; hiding the root `""` hides every
+  item. As in Tk, Shift-click ranges and the arrow keys still pass
+  through hidden items.
+- **ttk treeview: frozen columns and rows, as in Tk 9.**
+  `TreeviewTitleColumns(n)` (`-titlecolumns`) keeps the first n display
+  columns from scrolling horizontally, and `TreeviewTitleItems(n)`
+  (`-titleitems`) keeps the first n items from scrolling vertically.
+  `YView` and `YVisibleRange` count the rows below the title items;
+  `See`, `BBox`, the `Identify*` calls and column dragging account for
+  both. A negative count is an option error.
+- **ttk treeview: cell selection, as in Tk 9.** `TreeviewSelectType(TreeSelectCell)`
+  makes clicks, Shift and Control clicks and the arrow keys select single
+  cells. `CellSelection`, `CellSelectionSet/Add/Remove/Toggle` and their
+  `…Range` forms port `cellselection`, and `IdentifyCell` ports `identify
+  cell`. Selected cells are drawn with the selected colours, and a change
+  sends `<<TreeviewSelect>>`. Unlike Tk's Keynav, Right reaches the last
+  shown column.
+- **ttk treeview: the item and column calls return errors, as Tk raises
+  them (breaking).** `Insert` now returns `(string, error)`: change
+  `id := tv.Insert(...)` to `id, err := tv.Insert(...)` (`id, _ :=` when
+  the ID is generated and the parent exists, which cannot fail). An
+  existing `ItemID` (`ErrItemExists`) or an unknown parent (`ErrNoItem`)
+  no longer logs a warning and returns `""`, which callers could take for
+  the root, or inserts under the root. `Delete`, `Detach`, `Move`,
+  `SetItemText`, `SetItemValues`, `SetCellValue`, `SetItemOpen`,
+  `SelectionSet/Add/Remove/Toggle`, `SetFocus`, `See`, `SortChildren`,
+  `TagAdd`, `TagRemove`, `ColumnConfigure` and `HeadingConfigure` return
+  an `error` wrapping `ErrNoItem`, `ErrNoColumn`, `ErrAncestry` (moving
+  an item under itself) or `ErrRootItem` (deleting or detaching the root).
+  Calls that list several items check all of them first, so a call that
+  fails changes nothing. Before, unknown IDs were skipped and the rest
+  applied. `Children` of an unknown item is nil, not the root's children.
+  Existing statement calls still compile.
+
 ## v0.4.12 (2026-11-26)
 
 - **spinbox, ttk spinbox: the arrow buttons show the normal pointer.** The
