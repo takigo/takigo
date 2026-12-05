@@ -5,6 +5,8 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+## v0.5.0 (2026-12-05)
+
 - **ttk treeview: hidden items, as in Tk 9.** `ItemHidden(true)` on
   `Insert` and `SetItemHidden` port `item -hidden`: a hidden item and its
   descendants are left out of the view (rows, scrolling, stripes, `BBox`,
