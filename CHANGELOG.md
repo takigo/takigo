@@ -5,6 +5,15 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **Each app gets its own WM_CLASS class, so taskbars group its windows apart
+  from other apps.** Every toplevel of an App now shares the application's
+  name and class in WM_CLASS instead of the fixed class "Takigo", and an
+  empty res_name on the main window is filled in. Desktop taskbars (KDE
+  Plasma's, for one) group windows by this class and match an installed
+  .desktop file by it. The default is the executable's base name, with the
+  class in title case as in Tk; `takigo.AppName` and `takigo.ClassName` set
+  them explicitly.
+
 ## v0.5.0 (2026-12-05)
 
 - **ttk treeview: hidden items, as in Tk 9.** `ItemHidden(true)` on

@@ -30,6 +30,14 @@ type Display struct {
 	// they live and die with it (wm cannot be imported here).
 	WMAtoms any
 
+	// AppName and AppClass are the application identity every toplevel on
+	// this display gives the window manager: WM_CLASS res_name and res_class.
+	// Desktop taskbars group windows by it, so all windows of one App share
+	// the same pair and two Apps do not. An empty value falls back to the
+	// executable's name (see wm.DefaultAppName).
+	AppName  string
+	AppClass string
+
 	// DoWhenIdle, when set, schedules fn to run once the event loop is
 	// idle. Geometry managers use it to coalesce re-layouts as Tk does
 	// with Tcl_DoWhenIdle; with no loop (unit tests) they lay out at once.

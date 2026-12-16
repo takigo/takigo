@@ -149,11 +149,18 @@ func getAtoms(disp *window.Display) *wmAtoms {
 func Init(w *window.Window) *WmInfo {
 	d := w.Display.Server
 	atoms := getAtoms(w.Display)
+	appName, appClass := w.Display.AppName, w.Display.AppClass
+	if appName == "" {
+		appName = DefaultAppName()
+	}
+	if appClass == "" {
+		appClass = DefaultAppClass(appName)
+	}
 
 	info := &WmInfo{
 		Win:          w,
 		Title:        w.Name,
-		Class:        "Takigo",
+		Class:        appClass,
 		UserW:        -1,
 		UserH:        -1,
 		MinWidth:     1,
@@ -180,8 +187,10 @@ func Init(w *window.Window) *WmInfo {
 	}
 	w.OnDestroy(info.forget)
 
-	// Set WM_CLASS.
-	d.SetClassHint(w.PlatformID, w.Name, info.Class)
+	// Set WM_CLASS. Every toplevel of the App shares the same name and
+	// class so taskbars group its windows together and apart from other
+	// takigo apps.
+	d.SetClassHint(w.PlatformID, appName, info.Class)
 
 	// Set initial WM_PROTOCOLS.
 	info.updateProtocols()

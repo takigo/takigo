@@ -138,6 +138,9 @@ Line by line:
   image registry, binding engine, focus manager and selection manager. Useful
   options: `takigo.Title`, `takigo.Geometry("800x600+100+50")`,
   `takigo.Size(w, h)`, `takigo.IconName`, `takigo.DisplayName(":1")`.
+  `takigo.AppName` and `takigo.ClassName` set the application name and class
+  in WM_CLASS (by default the executable's base name and its title case),
+  which desktop taskbars group windows by.
 - **`label.New(app, "greeting", ...)`** creates a label whose parent is the
   root window. Every widget constructor has the same shape:
   `New(parent, name, options...)`.

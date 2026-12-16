@@ -79,7 +79,8 @@ func (s *fakeServer) ScreenHeight(int) int                            { return s
 func newToplevel(t *testing.T) (*WmInfo, *fakeServer) {
 	t.Helper()
 	s := newFake()
-	d := &window.Display{Server: s, Windows: map[platform.WindowID]*window.Window{}}
+	d := &window.Display{Server: s, Windows: map[platform.WindowID]*window.Window{},
+		AppName: "top", AppClass: "Top"}
 	w := &window.Window{Display: d, PlatformID: 7, Name: "top", Width: 200, Height: 100}
 	return Init(w), s
 }
@@ -103,7 +104,7 @@ func TestInit(t *testing.T) {
 	if info.Title != "top" || info.UserW != -1 || info.UserH != -1 || !info.ResizableW || !info.ResizableH {
 		t.Errorf("unexpected defaults: %+v", info)
 	}
-	if s.class != [2]string{"top", "Takigo"} {
+	if s.class != [2]string{"top", "Top"} {
 		t.Errorf("class hint = %v", s.class)
 	}
 	if s.hints == nil || !s.hints.Input || s.hints.InitialState != platform.NormalState {

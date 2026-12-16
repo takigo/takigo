@@ -86,6 +86,14 @@ func NewApp(opts ...AppOption) (*App, error) {
 		return nil, fmt.Errorf("takigo: %w", err)
 	}
 	d.Logger = cfg.logger
+	d.AppName = cfg.name
+	if d.AppName == "" {
+		d.AppName = wm.DefaultAppName()
+	}
+	d.AppClass = cfg.class
+	if d.AppClass == "" {
+		d.AppClass = wm.DefaultAppClass(d.AppName)
+	}
 
 	root := window.CreateMainWindow(d, 0, 0, cfg.width, cfg.height)
 	widget.SetClassic(root, cfg.classic || os.Getenv("TAKIGO_CLASSIC") == "1")
@@ -459,6 +467,8 @@ type AppOption func(*appConfig)
 
 type appConfig struct {
 	displayName string
+	name        string
+	class       string
 	title       string
 	width       int
 	height      int
@@ -515,6 +525,21 @@ func WithLogger(l *slog.Logger) AppOption {
 // DisplayName sets the X11 display name (e.g., ":0").
 func DisplayName(name string) AppOption {
 	return func(c *appConfig) { c.displayName = name }
+}
+
+// AppName sets the application name: the WM_CLASS res_name of every
+// toplevel, and the name ClassName defaults from. The default is the
+// executable's base name.
+func AppName(name string) AppOption {
+	return func(c *appConfig) { c.name = name }
+}
+
+// ClassName sets the application class: the WM_CLASS res_class of every
+// toplevel, which desktop taskbars group windows by. Different apps need
+// different classes; all windows of one App share it. The default is
+// AppName title-cased (an app named "telesapr" gets "Telesapr").
+func ClassName(name string) AppOption {
+	return func(c *appConfig) { c.class = name }
 }
 
 // Title sets the window title.
