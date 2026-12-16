@@ -5,6 +5,8 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+## v0.5.1 (2026-12-16)
+
 - **Each app gets its own WM_CLASS class, so taskbars group its windows apart
   from other apps.** Every toplevel of an App now shares the application's
   name and class in WM_CLASS instead of the fixed class "Takigo", and an
