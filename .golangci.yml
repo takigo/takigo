@@ -29,7 +29,9 @@ linters:
     exhaustive:
       default-signifies-exhaustive: true
       # Handlers react to a few keys or events, not to all of them.
-      ignore-enum-types: 'platform\.KeySym|event\.Type'
+      ignore-types:
+        - 'platform\.KeySym'
+        - 'event\.Type'
     # The Tk procedures this code ports are long; the limits flag the
     # outliers, not every faithful port.
     funlen:

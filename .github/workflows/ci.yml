@@ -92,7 +92,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxft-dev libfontconfig1-dev
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13.2
+          version: v2.15.0
           only-new-issues: true
 
   api:
