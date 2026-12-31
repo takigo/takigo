@@ -27,5 +27,11 @@ var Palette = clamtheme.Palette{
 }
 
 func init() {
-	ttk.RegisterTheme(clamtheme.New("dark", Palette))
+	theme := clamtheme.New("dark", Palette)
+	tab := theme.GetStyle("TNotebook.Tab")
+	tab.Defaults["-tabbackground"] = Palette.Darker
+	tab.Maps["-tabbackground"] = ttk.StateMap[any]{
+		{Spec: ttk.StateSpec{OnBits: ttk.StateActive}, Value: Palette.Lighter},
+	}
+	ttk.RegisterTheme(theme)
 }

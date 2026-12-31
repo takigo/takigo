@@ -24,7 +24,30 @@ type notebookTab struct {
 	Padding   Padding // tab edge to label: tab border, -padding, focus ring
 	PanePad   Padding // the tab's -padding option: space around the pane
 	Underline int     // index of character to underline for keyboard shortcut; -1 = none
+	Img       widget.WidgetImage
 }
+
+// tabImageGap separates a tab's image from its text.
+const tabImageGap = 4
+
+// labelSize is the size of the tab's image and text side by side.
+func (t *notebookTab) labelSize(f font.Font) (w, h int) {
+	if f != nil && t.Text != "" {
+		w, h = f.MeasureString(t.Text), f.Metrics().Linespace()
+	}
+	if t.Img != nil {
+		if w > 0 {
+			w += tabImageGap
+		}
+		w += t.Img.Width()
+		h = max(h, t.Img.Height())
+	}
+	return w, h
+}
+
+// NotebookTabChangedEvent is the virtual event a Notebook sends when another
+// tab becomes the selected one, like Tk's.
+const NotebookTabChangedEvent = "NotebookTabChanged"
 
 // Notebook is a themed tabbed container widget.
 type Notebook struct {
@@ -33,6 +56,10 @@ type Notebook struct {
 	selected int
 	hoverTab int
 	Font     font.Font
+
+	// OnTabChanged is called after another tab became the selected one, with
+	// its index or -1 when no tab is left. <<NotebookTabChanged>> follows.
+	OnTabChanged func(index int)
 
 	// Tab bar geometry.
 	tabHeight int
@@ -80,6 +107,47 @@ func NewNotebook(parent widget.Caregiver, name string, opts ...NotebookOption) *
 
 // Add appends a tab to the notebook.
 func (nb *Notebook) Add(pane *window.Window, text string) {
+	nb.insert(len(nb.tabs), pane, text)
+}
+
+// Insert puts a tab before the one at index, or last when index is beyond
+// the tabs (Tk: $nb insert POS SUBWINDOW). A pane that has a tab already is
+// moved and keeps its options; the selected tab stays selected.
+func (nb *Notebook) Insert(index int, pane *window.Window, text string) {
+	index = min(max(index, 0), len(nb.tabs))
+	from := slices.IndexFunc(nb.tabs, func(t notebookTab) bool { return t.Window == pane })
+	if from < 0 {
+		nb.insert(index, pane, text)
+		return
+	}
+	var current *window.Window
+	if nb.selected >= 0 {
+		current = nb.tabs[nb.selected].Window
+	}
+	tab := nb.tabs[from]
+	tab.Text = text
+	nb.tabs = slices.Delete(nb.tabs, from, from+1)
+	nb.tabs = slices.Insert(nb.tabs, min(index, len(nb.tabs)), tab)
+	nb.selected = slices.IndexFunc(nb.tabs, func(t notebookTab) bool { return t.Window == current })
+	nb.computeTabGeometry()
+	nb.updateReqSize()
+	nb.Display()
+}
+
+// Forget removes the tab at index and unmaps its pane (Tk: $nb forget TAB).
+func (nb *Notebook) Forget(index int) error {
+	if index < 0 || index >= len(nb.tabs) {
+		return fmt.Errorf("%w: %d", ErrNoTab, index)
+	}
+	pane := nb.tabs[index].Window
+	pane.Display.Server.UnmapWindow(pane.PlatformID)
+	window.MarkUnmapped(pane)
+	pane.GeomManager = nil
+	nb.removeTab(index)
+	return nil
+}
+
+func (nb *Notebook) insert(index int, pane *window.Window, text string) {
 	tab := notebookTab{
 		Text:   text,
 		Window: pane,
@@ -88,7 +156,10 @@ func (nb *Notebook) Add(pane *window.Window, text string) {
 		Padding:   Padding{Left: 1 + 4 + 1, Top: 1 + 2 + 1, Right: 1 + 4 + 1, Bottom: 0 + 2 + 1},
 		Underline: -1,
 	}
-	nb.tabs = append(nb.tabs, tab)
+	nb.tabs = slices.Insert(nb.tabs, index, tab)
+	if nb.selected >= index {
+		nb.selected++
+	}
 	// The notebook manages its panes (ttkNotebook.c is a Ttk_Manager): a
 	// pane's size requests reach it, and a pane destroyed or taken over by
 	// another manager leaves its tab.
@@ -98,7 +169,7 @@ func (nb *Notebook) Add(pane *window.Window, text string) {
 
 	// If this is the first tab, select it.
 	if nb.selected < 0 {
-		nb.Select(0)
+		nb.Select(index)
 	} else {
 		// Unmap the new pane (not selected).
 		pane.Display.Server.UnmapWindow(pane.PlatformID)
@@ -127,9 +198,12 @@ func (m *nbGeomMgr) RequestProc(content *window.Window) {
 func (m *nbGeomMgr) LostContentProc(content *window.Window) {
 	nb := m.nb
 	i := slices.IndexFunc(nb.tabs, func(t notebookTab) bool { return t.Window == content })
-	if i < 0 {
-		return
+	if i >= 0 {
+		nb.removeTab(i)
 	}
+}
+
+func (nb *Notebook) removeTab(i int) {
 	nb.tabs = slices.Delete(nb.tabs, i, i+1)
 	if nb.Destroyed() {
 		return
@@ -137,6 +211,7 @@ func (m *nbGeomMgr) LostContentProc(content *window.Window) {
 	switch {
 	case len(nb.tabs) == 0:
 		nb.selected = -1
+		nb.tabChanged()
 	case i < nb.selected:
 		nb.selected--
 	case i == nb.selected:
@@ -181,6 +256,7 @@ func (nb *Notebook) Select(index int) {
 	if index < 0 || index >= len(nb.tabs) {
 		return
 	}
+	changed := nb.selected != index
 	nb.selected = index
 
 	// Map selected pane, unmap others.
@@ -197,6 +273,19 @@ func (nb *Notebook) Select(index int) {
 	}
 
 	nb.Display()
+	if changed {
+		nb.tabChanged()
+	}
+}
+
+func (nb *Notebook) tabChanged() {
+	if nb.OnTabChanged != nil {
+		nb.OnTabChanged(nb.selected)
+	}
+	if nb.Destroyed() {
+		return
+	}
+	nb.sendVirtual(NotebookTabChangedEvent)
 }
 
 // nbClientBorder is the default theme's Notebook.client border width.
@@ -223,6 +312,9 @@ func TabText(s string) TabOption { return func(t *notebookTab) { t.Text = s } }
 // TabState sets the tab's -state; StateDisabled keeps it from being
 // selected.
 func TabState(s State) TabOption { return func(t *notebookTab) { t.State = s } }
+
+// TabImage sets the tab's -image, shown left of its text; nil for none.
+func TabImage(img widget.WidgetImage) TabOption { return func(t *notebookTab) { t.Img = img } }
 
 // TabUnderline sets the tab's -underline: the index of the character
 // underlined in its label, which Alt+letter selects; -1 for none.
@@ -289,12 +381,7 @@ func (nb *Notebook) computeTabGeometry() {
 	maxH := 0
 
 	for i, tab := range nb.tabs {
-		tw := 0
-		th := 0
-		if nb.Font != nil && tab.Text != "" {
-			tw = nb.Font.MeasureString(tab.Text)
-			th = nb.Font.Metrics().Linespace()
-		}
+		tw, th := tab.labelSize(nb.Font)
 		nb.tabWidths[i] = tw + tab.Padding.Width()
 		h := th + tab.Padding.Height()
 		if h > maxH {
@@ -355,6 +442,10 @@ func (nb *Notebook) Display() {
 
 	border := draw.NewBorderFromPixel(bg)
 
+	tabStyle := nb.Theme.ResolveStyle("TNotebook.Tab")
+	idleBg := LookupColor(tabStyle, "-tabbackground", 0, 0xc3c3c3)
+	hoverBg := LookupColor(tabStyle, "-tabbackground", StateActive, idleBg)
+
 	// Draw tabs.
 	tabX := 0 // default theme: no -tabmargins, no -expand (ttkNotebook.c)
 	for i, tab := range nb.tabs {
@@ -364,11 +455,13 @@ func (nb *Notebook) Display() {
 		isHover := i == nb.hoverTab && !isSelected
 
 		// TNotebook.Tab -background: -darker, the frame colour when selected.
-		tabBg := uint64(0xc3c3c3)
-		if isSelected {
+		tabBg := idleBg
+		switch {
+		case isSelected:
 			tabBg = bg
+		case isHover:
+			tabBg = hoverBg
 		}
-		_ = isHover
 
 		tabY, tabH := 0, th
 
@@ -401,16 +494,24 @@ func (nb *Notebook) Display() {
 			d.FillRectangle(pixDrawable, gc, b.X+cut, b.Y, uint(b.Width-2*cut), uint(cut))
 		}
 
+		labelW, labelH := tab.labelSize(nb.Font)
+		labelX := tabX + (tw-labelW)/2
+		if tab.Img != nil {
+			iw, ih := tab.Img.Width(), tab.Img.Height()
+			tab.Img.Draw(d, pixDrawable, gc, win.Depth, 0, 0, iw, ih,
+				labelX, tab.Padding.Top+(labelH-ih)/2, tabBg)
+			labelX += iw + tabImageGap
+		}
+
 		// Tab text.
 		if nb.Font != nil && tab.Text != "" {
 			tabState := nb.State | tab.State
 			fgPixel := LookupColor(nb.Context.Style, "-foreground", tabState, 0x000000)
-			textW := nb.Font.MeasureString(tab.Text)
-			textX := tabX + (tw-textW)/2
+			textX := labelX
 			m := nb.Font.Metrics()
 			// Notebook.label is packed top inside the tab's border, padding
 			// and focus, at the same place whether or not the tab is selected.
-			textY := tab.Padding.Top + m.Ascent
+			textY := tab.Padding.Top + (labelH-m.Linespace())/2 + m.Ascent
 
 			if df, ok := nb.Font.(platform.DrawableFont); ok {
 				drawString(df, pixDrawable, textX, textY, tab.Text, fgPixel)

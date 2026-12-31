@@ -440,3 +440,17 @@ func classForStyle(styleName string) string {
 	}
 	return class
 }
+
+// sendVirtual queues <<name>> for the widget like Tk_SendVirtualEvent.
+func (w *TtkWidget) sendVirtual(name string) {
+	w.App.DoWhenIdle(func() {
+		if !w.Destroyed() {
+			w.generate(name)
+		}
+	})
+}
+
+// generate dispatches <<name>> now, like "event generate".
+func (w *TtkWidget) generate(name string) {
+	w.App.Dispatcher().Dispatch(&event.Event{Type: event.VirtualType, Window: w.Win.PlatformID, Name: name})
+}

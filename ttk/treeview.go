@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/takigo/takigo/event"
 	"github.com/takigo/takigo/font"
 	"github.com/takigo/takigo/option"
 	"github.com/takigo/takigo/platform"
@@ -731,22 +730,6 @@ func (tv *Treeview) SetItemHidden(id string, hidden bool) error {
 		tv.scheduleRedisplay()
 	}
 	return nil
-}
-
-// --- Virtual events ---
-
-// sendVirtual queues <<name>> for the treeview like Tk_SendVirtualEvent.
-func (tv *Treeview) sendVirtual(name string) {
-	tv.App.DoWhenIdle(func() {
-		if !tv.Destroyed() {
-			tv.generate(name)
-		}
-	})
-}
-
-// generate dispatches <<name>> now, like "event generate".
-func (tv *Treeview) generate(name string) {
-	tv.App.Dispatcher().Dispatch(&event.Event{Type: event.VirtualType, Window: tv.Win.PlatformID, Name: name})
 }
 
 // --- Selection ---

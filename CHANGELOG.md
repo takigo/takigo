@@ -5,6 +5,13 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **ttk notebook: tab changes, insertion and images.** `OnTabChanged` and
+  `<<NotebookTabChanged>>` report a change of the selected tab, `Insert` adds
+  or moves a tab, `Forget` removes one and `TabImage` shows an image beside
+  the text. Themes set the colour of the tabs that are not selected with
+  `-tabbackground` of `TNotebook.Tab`; the dark theme no longer draws them in
+  light grey.
+
 ## v0.5.2 (2026-12-16)
 
 - **Each app gets its own WM_CLASS class, so taskbars group its windows apart
