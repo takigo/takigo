@@ -2,7 +2,7 @@ package nanosvg
 
 import (
 	"math"
-	"sort"
+	"slices"
 )
 
 const (
@@ -39,6 +39,8 @@ type activeEdge struct {
 
 type rasterizer struct {
 	edges    []edge
+	spare    []edge   // the other buffer of sortEdges
+	keys     []uint64 // of sortEdges
 	points   []point
 	scanline []uint8
 	bitmap   []uint8
@@ -117,7 +119,9 @@ func normalize(x, y *float32) float32 {
 }
 
 func (r *rasterizer) flattenCubicBez(x1, y1, x2, y2, x3, y3, x4, y4 float32, level int, typ uint8) {
-	if level > 10 {
+	// A curve without length is never flat enough below, and would be split down to
+	// the last level for nothing.
+	if level > 10 || x1 == x2 && x1 == x3 && x1 == x4 && y1 == y2 && y1 == y3 && y1 == y4 {
 		return
 	}
 	x12, y12 := (x1+x2)*0.5, (y1+y2)*0.5
@@ -566,6 +570,16 @@ func (r *rasterizer) rasterizeSortedEdges(tx, ty, scale float32, cache *cachedPa
 	e := 0
 	maxWeight := 255 / subsamples
 	for y := 0; y < min(r.height, r.oy+r.bh); y++ {
+		if active == nil { // no edge until the next one starts: skip the rows
+			if e == len(r.edges) {
+				break
+			}
+			if next := r.edges[e].y0/subsamples - 1; next > float32(y) {
+				if y = int(min(next, float32(r.height))); y >= min(r.height, r.oy+r.bh) {
+					break
+				}
+			}
+		}
 		// Rows above the window are still stepped through, so that an edge
 		// reaches the window with exactly the x it has in a full frame.
 		inWindow := y >= r.oy
@@ -733,6 +747,39 @@ type Rasterizer struct {
 	cache cachedPaint
 }
 
+// sortEdges sorts the edges by y0 and keeps the order of equal ones. It sorts
+// numbers that hold the key and the place of an edge, which is several times
+// faster than to move the edges about in a stable sort.
+func (r *rasterizer) sortEdges() {
+	keys := r.keys[:0]
+	sorted := true
+	var last uint64
+	for i := range r.edges {
+		// Adding 0 makes one zero of both. The bits of floats are in the order
+		// of their values once the sign is turned over.
+		bits := math.Float32bits(r.edges[i].y0 + 0)
+		if bits>>31 != 0 {
+			bits = ^bits
+		} else {
+			bits |= 1 << 31
+		}
+		key := uint64(bits)<<32 | uint64(i)
+		sorted = sorted && key >= last
+		last = key
+		keys = append(keys, key)
+	}
+	r.keys = keys
+	if sorted {
+		return
+	}
+	slices.Sort(keys)
+	r.spare = r.spare[:0]
+	for _, key := range keys {
+		r.spare = append(r.spare, r.edges[uint32(key)])
+	}
+	r.edges, r.spare = r.spare, r.edges
+}
+
 // Region is RasterizeRegion. The pixels it returns are only valid until
 // the next call.
 func (z *Rasterizer) Region(img *Image, scale float32, w, h, x, y, rw, rh int) []uint8 {
@@ -759,7 +806,7 @@ func (z *Rasterizer) Region(img *Image, scale float32, w, h, x, y, rw, rh int) [
 			e.y0 *= subsamples
 			e.y1 *= subsamples
 		}
-		sort.SliceStable(r.edges, func(i, j int) bool { return r.edges[i].y0 < r.edges[j].y0 })
+		r.sortEdges()
 		initPaint(cache, p, opacity)
 		r.rasterizeSortedEdges(0, 0, scale, cache, evenOdd)
 	}

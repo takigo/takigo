@@ -5,6 +5,11 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **canvas and SVG images: shapes are rasterized several times faster**, with
+  the same pixels. A curve whose points are all in one place, such as the
+  corner of a tiny rounded shape, was split up about 2000 times, and the edges
+  of a shape were sorted slowly. A canvas with many texts or images between its
+  shapes repaints with far fewer round trips to the display server.
 - **text: selecting and moving as in Tk.** A double click selects a word and a
   triple click a line, dragging on extends by words or lines, Shift-click
   extends the selection, and a drag outside the window scrolls. Shift and an

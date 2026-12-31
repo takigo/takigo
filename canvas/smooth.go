@@ -39,6 +39,11 @@ type smoothItem interface {
 // has drawn there (text, an image), the items of a run are held back and
 // blended, when the run ends, into the part of the pixmap they cover, read
 // back once.
+//
+// Each change between the two ways of drawing costs a round trip to the server.
+// An item for the server therefore waits in held until an item comes that
+// overlaps it, or the repaint ends: items that do not overlap give the same
+// pixels in either order.
 type layer struct {
 	img    *nanosvg.Image
 	raster nanosvg.Rasterizer
@@ -60,6 +65,35 @@ type layer struct {
 	bx2, by2       int
 	readBack       bool // GetImageRGBA works on the pixmap
 	readBackTested bool
+
+	held []heldItem
+}
+
+// heldItem is an item that waits for the display server, and its box in
+// canvas coordinates.
+type heldItem struct {
+	item           Item
+	x1, y1, x2, y2 int
+}
+
+// maxHeld bounds the boxes that every shape is compared with.
+const maxHeld = 1024
+
+// hold lets an item wait. Glyphs can reach out of the box of a text a little.
+func (l *layer) hold(item Item, x1, y1, x2, y2 int) {
+	const glyphs = 4
+	l.held = append(l.held, heldItem{item, x1 - glyphs, y1 - glyphs, x2 + glyphs, y2 + glyphs})
+}
+
+// overHeld reports whether an item with this box lies over one that waits.
+func (l *layer) overHeld(x1, y1, x2, y2 int) bool {
+	const pad = 2 // the soft edge, see paint
+	for i := range l.held {
+		if h := &l.held[i]; x1-pad <= h.x2 && x2+pad >= h.x1 && y1-pad <= h.y2 && y2+pad >= h.y1 {
+			return true
+		}
+	}
+	return false
 }
 
 // coverage is one rasterized item: straight-alpha pixels and their place
@@ -81,6 +115,8 @@ func (l *layer) reset(x0, y0, w, h, rx, ry, rw, rh int) {
 	l.rx, l.ry, l.rw, l.rh = rx, ry, rw, rh
 	l.img.Reset()
 	l.run = l.run[:0]
+	clear(l.held)
+	l.held = l.held[:0]
 	l.plain = true
 	l.underReady = false
 	l.dirty = false

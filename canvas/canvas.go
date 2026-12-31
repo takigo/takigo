@@ -379,6 +379,21 @@ func (c *Canvas) paint(x1, y1, x2, y2 int) {
 		smooth.bg = bgPixel
 	}
 
+	display := func(item Item) {
+		item.Display(d, pxDrawable, gc, clipX, clipY, clipW, clipH, pixOriginX, pixOriginY)
+	}
+	// release draws the items that wait for the display server.
+	release := func() {
+		smooth.flush(d, pxDrawable, gc, w.Depth)
+		if len(smooth.held) > 0 {
+			smooth.invalidate()
+		}
+		for _, h := range smooth.held {
+			display(h.item)
+		}
+		smooth.held = smooth.held[:0]
+	}
+
 	// Draw items bottom to top.
 	for _, entry := range c.items {
 		item := entry.item
@@ -393,16 +408,23 @@ func (c *Canvas) paint(x1, y1, x2, y2 int) {
 		}
 
 		if smooth != nil {
-			if si, ok := item.(smoothItem); ok && smooth.paint(d, pxDrawable, si, ix1, iy1, ix2, iy2) {
-				continue
+			if si, ok := item.(smoothItem); ok {
+				if smooth.overHeld(ix1, iy1, ix2, iy2) {
+					release()
+				}
+				if smooth.paint(d, pxDrawable, si, ix1, iy1, ix2, iy2) {
+					continue
+				}
 			}
-			smooth.flush(d, pxDrawable, gc, w.Depth)
-			smooth.invalidate()
+			if smooth.hold(item, ix1, iy1, ix2, iy2); len(smooth.held) == maxHeld {
+				release()
+			}
+			continue
 		}
-		item.Display(d, pxDrawable, gc, clipX, clipY, clipW, clipH, pixOriginX, pixOriginY)
+		display(item)
 	}
 	if smooth != nil {
-		smooth.flush(d, pxDrawable, gc, w.Depth)
+		release()
 	}
 
 	// Copy the repainted area to the window (accounting for overdraw
