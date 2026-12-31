@@ -5,6 +5,11 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **SVG images: `viewBox` and `preserveAspectRatio`, as in Tk.** A document
+  whose viewBox differs from its width and height was cropped instead of
+  scaled, and one without width and height was refused.
+- **ttk treeview: the style option `-rowheight`, as in Tk.** Without it rows
+  are as high as the font, as before.
 - **ttk notebook: tab changes, insertion and images.** `OnTabChanged` and
   `<<NotebookTabChanged>>` report a change of the selected tab, `Insert` adds
   or moves a tab, `Forget` removes one and `TabImage` shows an image beside

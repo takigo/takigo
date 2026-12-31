@@ -286,7 +286,11 @@ func NewTreeview(parent widget.Caregiver, name string, opts ...TreeviewOption) *
 	}
 
 	InitTtkWidget(&tv.TtkWidget, win, app, "TTreeview")
-	tv.reconfigure = func() { _ = tv.Configure() }
+	tv.applyRowHeight()
+	tv.reconfigure = func() {
+		tv.applyRowHeight()
+		_ = tv.Configure()
+	}
 	tv.DisplayFunc = tv.Display
 
 	for _, opt := range opts {
@@ -294,6 +298,7 @@ func NewTreeview(parent widget.Caregiver, name string, opts ...TreeviewOption) *
 	}
 	if tv.StyleName != "TTreeview" {
 		tv.RefreshTheme()
+		tv.applyRowHeight()
 	}
 	// RecomputeSlack at creation: the tree area is still empty.
 	tv.slack = -tv.totalWidth()
@@ -1514,4 +1519,17 @@ func (tv *Treeview) SortChildren(parentID string, less func(a, b *TreeItem) bool
 	})
 	tv.scheduleRedisplay()
 	return nil
+}
+
+// applyRowHeight takes the rows' height from the style's -rowheight, or from
+// the font when the style has none.
+func (tv *Treeview) applyRowHeight() {
+	if tv.Context == nil {
+		return
+	}
+	fallback := 20
+	if tv.Font != nil {
+		fallback = tv.Font.Metrics().Linespace() + 2
+	}
+	tv.rowHeight = max(LookupInt(tv.Context.Style, "-rowheight", tv.State, fallback), 1)
 }

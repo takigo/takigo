@@ -15,6 +15,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const kappa90 = float32(0.5522847493)
@@ -192,6 +193,13 @@ type parser struct {
 	pts       []float32
 	paths     []*path
 	xform     [6]float32 // transform of the element whose path is being built
+	view      viewBox
+}
+
+// viewBox is the svg element's viewBox and preserveAspectRatio.
+type viewBox struct {
+	minX, minY, width, height float32
+	preserve                  string
 }
 
 type pendingShape struct {
@@ -237,6 +245,14 @@ func Parse(src string) (*Image, error) {
 				if v, ok := get("height"); ok {
 					p.img.Height = atof(strings.TrimSuffix(v, "px"))
 				}
+				if v, ok := get("viewBox"); ok {
+					f := strings.FieldsFunc(v, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
+					if len(f) == 4 {
+						p.view.minX, p.view.minY = atof(f[0]), atof(f[1])
+						p.view.width, p.view.height = atof(f[2]), atof(f[3])
+					}
+				}
+				p.view.preserve, _ = get("preserveAspectRatio")
 			case "linearGradient":
 				g := &gradientData{x2: 1}
 				g.id, _ = get("id")
@@ -325,8 +341,62 @@ func Parse(src string) (*Image, error) {
 	if !root {
 		return p.img, errors.New("nanosvg: parse svg: no <svg> element")
 	}
-	p.createGradients()
+	p.createGradients(p.scaleToViewbox())
 	return p.img, nil
+}
+
+// scaleToViewbox ports nsvg__scaleToViewbox: it maps the viewBox onto the
+// width and height of the image, which it also stands in for when they are
+// missing. It returns the transform, which the gradients need too. Without a
+// viewBox nothing is scaled; the size is not guessed from the shapes.
+func (p *parser) scaleToViewbox() [6]float32 {
+	v := p.view
+	if v.width <= 0 || v.height <= 0 {
+		return identity
+	}
+	if p.img.Width == 0 {
+		p.img.Width = v.width
+	}
+	if p.img.Height == 0 {
+		p.img.Height = v.height
+	}
+	sx, sy := p.img.Width/v.width, p.img.Height/v.height
+	tx, ty := -v.minX, -v.minY
+	if !strings.Contains(v.preserve, "none") {
+		align := func(axis string, content, container float32) float32 {
+			switch {
+			case strings.Contains(v.preserve, axis+"Min"):
+				return 0
+			case strings.Contains(v.preserve, axis+"Max"):
+				return container - content
+			default:
+				return (container - content) / 2
+			}
+		}
+		if strings.Contains(v.preserve, "slice") {
+			sx = max(sx, sy)
+		} else {
+			sx = min(sx, sy)
+		}
+		sy = sx
+		if sx > 0 {
+			tx += align("x", v.width*sx, p.img.Width) / sx
+			ty += align("y", v.height*sy, p.img.Height) / sy
+		}
+	}
+	t := [6]float32{sx, 0, 0, sy, tx * sx, ty * sy}
+	if t == identity {
+		return t
+	}
+	for _, s := range p.img.shapes {
+		s.strokeWidth *= (sx + sy) / 2
+		for _, path := range s.paths {
+			for i := 0; i < len(path.pts); i += 2 {
+				path.pts[i], path.pts[i+1] = (path.pts[i]+tx)*sx, (path.pts[i+1]+ty)*sy
+			}
+		}
+	}
+	return t
 }
 
 func attrF(t xml.StartElement, n string) float32 {
@@ -413,8 +483,8 @@ func (p *parser) addShape(a attrs) {
 
 // createGradients ports nsvg__createGradient for userSpaceOnUse linear
 // gradients under an identity transform, followed by the inversion that
-// nsvg__scaleToViewbox applies.
-func (p *parser) createGradients() {
+// nsvg__scaleToViewbox applies; view is the transform of the viewBox.
+func (p *parser) createGradients(view [6]float32) {
 	mk := func(id string, dst *paint) {
 		g := p.gradients[id]
 		if g == nil || len(g.stops) == 0 {
@@ -423,6 +493,12 @@ func (p *parser) createGradients() {
 		}
 		dx, dy := g.x2-g.x1, g.y2-g.y1
 		t := [6]float32{dy, -dx, dx, dy, g.x1, g.y1}
+		if view != identity { // t, then view
+			t = [6]float32{
+				t[0] * view[0], t[1] * view[3], t[2] * view[0], t[3] * view[3],
+				t[4]*view[0] + view[4], t[5]*view[3] + view[5],
+			}
+		}
 		dst.typ = paintLinearGradient
 		dst.gradient = &gradient{xform: xformInverse(t), stops: g.stops}
 	}
