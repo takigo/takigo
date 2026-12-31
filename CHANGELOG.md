@@ -10,6 +10,10 @@ version is 0, a minor release may break the API and says so here.
   corner of a tiny rounded shape, was split up about 2000 times, and the edges
   of a shape were sorted slowly. A canvas with many texts or images between its
   shapes repaints with far fewer round trips to the display server.
+- **ttk: a long text in a combobox or spinbox no longer covers the arrows**, but
+  ends at them, as in Tk.
+- **ttk: a `Toggleswitch` takes the keyboard focus** with Tab and is switched with
+  the space key, as in Tk.
 - **text: selecting and moving as in Tk.** A double click selects a word and a
   triple click a line, dragging on extends by words or lines, Shift-click
   extends the selection, and a drag outside the window scrolls. Shift and an
@@ -28,6 +32,8 @@ version is 0, a minor release may break the API and says so here.
   Tk, and not only when the text changes or scrolls. The text now is the
   geometry manager of its windows, and forgets one that is destroyed or that
   another manager takes.
+- **ttk: Left and Right move between the tabs of a notebook** that has the focus,
+  as in Tk.
 - **ttk: `Notebook.IndexAt` returns the tab at a place**, as `index @x,y` does,
   for the menu of a tab.
 - **text: `ScreenLines` returns the display lines on the screen** with their

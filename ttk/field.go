@@ -51,8 +51,10 @@ func drawFieldText(d platform.DisplayServer, drawable platform.DrawableID, gc pl
 			if start >= end {
 				return
 			}
-			s := string(ft.text[start:end])
 			x := at(start)
+			// No text beyond the character that the right side cuts.
+			end = min(end, start+textedit.RuneIndexAtPixel(ft.font, ft.text[start:end], ft.right-x)+1)
+			s := string(ft.text[start:end])
 			if x >= ft.right || x+ft.font.MeasureString(s) <= 0 {
 				return
 			}

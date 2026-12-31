@@ -632,7 +632,7 @@ func bindNotebook(nb *Notebook, app widget.AppContext) {
 		}
 	})
 
-	// Ctrl+Tab → next tab; Ctrl+Shift+Tab → previous tab.
+	// Ctrl+Tab, Right → next tab; Ctrl+Shift+Tab, Left → previous tab.
 	// Alt+letter → select tab with matching underline character.
 	// Matches ttk::notebook::enableTraversal behavior.
 	app.Dispatcher().Bind(win.PlatformID, event.KeyPressMask, func(ev *event.Event) {
@@ -657,39 +657,30 @@ func bindNotebook(nb *Notebook, app widget.AppContext) {
 			}
 		}
 
-		if ev.KeySym != platform.XK_Tab {
-			return
-		}
-		if ev.State&platform.ControlMask == 0 {
-			return
-		}
-		n := len(nb.tabs)
-		if n <= 1 {
-			return
-		}
-		cur := nb.Selected()
-		var next int
-		if ev.State&platform.ShiftMask != 0 {
-			// Ctrl+Shift+Tab → previous enabled tab.
-			next = cur
-			for range n {
-				next = (next - 1 + n) % n
-				if nb.tabs[next].State&StateDisabled == 0 {
-					break
-				}
-			}
-		} else {
-			// Ctrl+Tab → next enabled tab.
-			next = cur
-			for range n {
-				next = (next + 1) % n
-				if nb.tabs[next].State&StateDisabled == 0 {
-					break
-				}
-			}
-		}
-		if next != cur {
-			nb.Select(next)
+		switch {
+		case ev.KeySym == platform.XK_Tab && ev.State&platform.ControlMask != 0:
+			nb.cycle(ev.State&platform.ShiftMask == 0)
+		case ev.State&(platform.ControlMask|platform.Mod1Mask) != 0:
+		case ev.KeySym == platform.XK_Left:
+			nb.cycle(false)
+		case ev.KeySym == platform.XK_Right:
+			nb.cycle(true)
 		}
 	})
+}
+
+// cycle selects the next or the previous enabled tab, around the ends
+// (ttk::notebook::CycleTab).
+func (nb *Notebook) cycle(forward bool) {
+	n, step := len(nb.tabs), 1
+	if !forward {
+		step = -1
+	}
+	for i, next := 1, nb.Selected(); i < n; i++ {
+		next = (next + step + n) % n
+		if nb.tabs[next].State&StateDisabled == 0 {
+			nb.Select(next)
+			return
+		}
+	}
 }

@@ -229,10 +229,32 @@ func (c *Combobox) Display() {
 		d.DrawRectangle(pixDrawable, gc, 0, 0, uint(width-1), uint(height-1))
 	}
 
-	// Combobox.downarrow (BoxArrowElementDraw), packed right, filling Y.
 	fp := c.fieldPad()
 	ab := Box{width - fp - c.arrowWidth, fp, c.arrowWidth, height - 2*fp}
 	arrowX := ab.X
+
+	// The text with its selection and cursor, or the placeholder.
+	ft := fieldText{
+		font: c.Font, text: c.edit.Text, x: c.insetX,
+		left: c.insetX, right: arrowX - 1, top: c.insetY, height: height - 2*c.insetY,
+		selFirst: -1, selLast: -1, cursor: -1,
+		fg: fg, selBg: c.selBg, selFg: c.selFg,
+		insertColor: LookupColor(st, "-insertcolor", c.State, fg),
+		insertWidth: LookupInt(st, "-insertwidth", c.State, 1),
+	}
+	if len(c.edit.Text) == 0 && c.Placeholder != "" {
+		ft.text = []rune(c.Placeholder)
+		ft.fg = LookupColor(st, "-placeholderforeground", c.State, 0xb3b3b3)
+	} else if c.State&StateFocus != 0 && c.edit.HasSelection() {
+		ft.selFirst, ft.selLast = c.edit.SelFirst, c.edit.SelLast
+	}
+	if c.State&StateFocus != 0 && c.CbState == FieldNormal {
+		ft.cursor = c.edit.InsertPos
+	}
+	drawFieldText(d, pixDrawable, gc, ft)
+
+	// Combobox.downarrow (BoxArrowElementDraw), packed right, filling Y. It covers
+	// what a long text has below it, where ttkEntry.c clips the text.
 	border := draw.NewBorderFromPixel(bg)
 	relief := LookupRelief(st, "-relief", c.State, option.ReliefRaised)
 	if c.arrowPressed {
@@ -254,26 +276,6 @@ func (c *Combobox) Display() {
 	d.FillPolygon(pixDrawable, gc, pts, 2, 0)
 	d.DrawLines(pixDrawable, gc, append(pts, pts[0]), 0)
 	d.DrawLine(pixDrawable, gc, int(pts[2].X), int(pts[2].Y), int(pts[2].X), int(pts[2].Y))
-
-	// The text with its selection and cursor, or the placeholder.
-	ft := fieldText{
-		font: c.Font, text: c.edit.Text, x: c.insetX,
-		left: c.insetX, right: arrowX - 1, top: c.insetY, height: height - 2*c.insetY,
-		selFirst: -1, selLast: -1, cursor: -1,
-		fg: fg, selBg: c.selBg, selFg: c.selFg,
-		insertColor: LookupColor(st, "-insertcolor", c.State, fg),
-		insertWidth: LookupInt(st, "-insertwidth", c.State, 1),
-	}
-	if len(c.edit.Text) == 0 && c.Placeholder != "" {
-		ft.text = []rune(c.Placeholder)
-		ft.fg = LookupColor(st, "-placeholderforeground", c.State, 0xb3b3b3)
-	} else if c.State&StateFocus != 0 && c.edit.HasSelection() {
-		ft.selFirst, ft.selLast = c.edit.SelFirst, c.edit.SelLast
-	}
-	if c.State&StateFocus != 0 && c.CbState == FieldNormal {
-		ft.cursor = c.edit.InsertPos
-	}
-	drawFieldText(d, pixDrawable, gc, ft)
 
 	// Copy to window.
 	d.CopyArea(pixDrawable, win.Drawable(), gc, 0, 0, uint(width), uint(height), 0, 0)

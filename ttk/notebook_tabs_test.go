@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/takigo/takigo/bind"
+	"github.com/takigo/takigo/event"
 	"github.com/takigo/takigo/internal/testutil"
+	"github.com/takigo/takigo/platform"
 	"github.com/takigo/takigo/ttk"
 )
 
@@ -74,6 +76,36 @@ func TestNotebook_indexAt(t *testing.T) {
 	for _, at := range [][2]int{{599, 5}, {-1, 5}, {5, 500}} {
 		if i, ok := nb.IndexAt(at[0], at[1]); ok {
 			t.Errorf("IndexAt(%d, %d) = %d, want none", at[0], at[1], i)
+		}
+	}
+}
+
+func TestNotebook_keys(t *testing.T) {
+	app := testutil.NewTestApp(t)
+	nb := ttk.NewNotebook(app, "nb")
+	for _, name := range []string{"a", "b", "c"} {
+		nb.Add(ttk.NewFrame(nb, name).Window(), name)
+	}
+	if err := nb.TabConfigure(1, ttk.TabState(ttk.StateDisabled)); err != nil {
+		t.Fatal(err)
+	}
+	for i, tt := range []struct {
+		key   platform.KeySym
+		state uint
+		want  int
+	}{
+		{platform.XK_Right, 0, 2}, // past the disabled tab
+		{platform.XK_Right, 0, 0}, // around the end
+		{platform.XK_Left, 0, 2},
+		{platform.XK_Left, platform.ShiftMask, 0},
+		{platform.XK_Right, platform.ControlMask, 0},
+		{platform.XK_Tab, platform.ControlMask, 2},
+		{platform.XK_Tab, platform.ControlMask | platform.ShiftMask, 0},
+		{platform.XK_Tab, 0, 0},
+	} {
+		app.Dispatcher().Dispatch(&event.Event{Type: event.KeyPressType, Window: nb.Window().PlatformID, KeySym: tt.key, State: tt.state})
+		if got := nb.Selected(); got != tt.want {
+			t.Fatalf("key %d selects tab %d, want %d", i, got, tt.want)
 		}
 	}
 }

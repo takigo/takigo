@@ -426,9 +426,27 @@ func (s *Spinbox) Display() {
 		d.DrawRectangle(pixDrawable, gc, 0, 0, uint(width-1), uint(height-1))
 	}
 
-	// Spinbox.uparrow / Spinbox.downarrow (BoxArrowElementDraw).
 	up, down := s.arrowBoxes()
 	btnLeft := up.X
+
+	// The text with its selection and cursor.
+	ft := fieldText{
+		font: s.Font, text: s.edit.Text, x: s.insetX,
+		left: s.insetX, right: btnLeft - s.insetX, top: s.insetY, height: height - 2*s.insetY,
+		selFirst: -1, selLast: -1, cursor: -1,
+		fg: fg, selBg: selBg, selFg: LookupColor(st, "-selectforeground", s.State, 0xffffff),
+		insertColor: insertColor, insertWidth: insertWidth,
+	}
+	if s.hasFocus && s.edit.HasSelection() {
+		ft.selFirst, ft.selLast = s.edit.SelFirst, s.edit.SelLast
+	}
+	if s.hasFocus && s.cursorOn {
+		ft.cursor = s.edit.InsertPos
+	}
+	drawFieldText(d, pixDrawable, gc, ft)
+
+	// Spinbox.uparrow / Spinbox.downarrow (BoxArrowElementDraw). They
+	// cover what a long text has below them, where ttkEntry.c clips the text.
 	border := draw.NewBorderFromPixel(bg)
 	arrowColor := LookupColor(st, "-arrowcolor", s.State, 0x000000)
 	pad := 3 * screenunit.ScalingPct() / 100
@@ -456,22 +474,6 @@ func (s *Spinbox) Display() {
 		d.DrawLines(pixDrawable, gc, append(pts, pts[0]), 0)
 		d.DrawLine(pixDrawable, gc, int(pts[2].X), int(pts[2].Y), int(pts[2].X), int(pts[2].Y))
 	}
-
-	// The text with its selection and cursor.
-	ft := fieldText{
-		font: s.Font, text: s.edit.Text, x: s.insetX,
-		left: s.insetX, right: btnLeft - s.insetX, top: s.insetY, height: height - 2*s.insetY,
-		selFirst: -1, selLast: -1, cursor: -1,
-		fg: fg, selBg: selBg, selFg: LookupColor(st, "-selectforeground", s.State, 0xffffff),
-		insertColor: insertColor, insertWidth: insertWidth,
-	}
-	if s.hasFocus && s.edit.HasSelection() {
-		ft.selFirst, ft.selLast = s.edit.SelFirst, s.edit.SelLast
-	}
-	if s.hasFocus && s.cursorOn {
-		ft.cursor = s.edit.InsertPos
-	}
-	drawFieldText(d, pixDrawable, gc, ft)
 
 	// Copy to window.
 	d.CopyArea(pixDrawable, win.Drawable(), gc, 0, 0, uint(width), uint(height), 0, 0)

@@ -58,6 +58,7 @@ func NewToggleswitch(parent widget.Caregiver, name string, opts ...ToggleswitchO
 	window.MakeWindowExist(win)
 
 	win.Class = "Toggleswitch"
+	win.Flags |= window.FlagFocusable // ttk::takefocus accepts it
 	ts := &Toggleswitch{}
 	ts.Font, _ = app.FontRegistry().Get(font.TkDefaultFont)
 
@@ -355,6 +356,12 @@ func bindToggleswitch(ts *Toggleswitch, app widget.AppContext) {
 			if wasPressed && ev.X >= 0 && ev.X < win.Width && ev.Y >= 0 && ev.Y < win.Height {
 				ts.Toggle()
 			}
+		}
+	})
+
+	app.Dispatcher().Bind(win.PlatformID, event.KeyPressMask, func(ev *event.Event) {
+		if ev.KeySym == platform.XK_space {
+			ts.Toggle()
 		}
 	})
 }
