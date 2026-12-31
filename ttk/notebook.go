@@ -575,6 +575,13 @@ func (nb *Notebook) Display() {
 	}
 }
 
+// IndexAt returns the index of the tab at a place in the notebook, and false
+// where there is none, like "index @x,y".
+func (nb *Notebook) IndexAt(x, y int) (int, bool) {
+	i := nb.hitTestTab(x, y)
+	return i, i >= 0
+}
+
 // hitTestTab returns the tab index at the given position, or -1.
 func (nb *Notebook) hitTestTab(x, y int) int {
 	if y >= nb.tabHeight {

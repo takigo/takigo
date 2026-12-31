@@ -14,6 +14,7 @@ import (
 	"github.com/takigo/takigo/draw"
 	"github.com/takigo/takigo/event"
 	"github.com/takigo/takigo/font"
+	"github.com/takigo/takigo/geometry"
 	"github.com/takigo/takigo/option"
 	"github.com/takigo/takigo/platform"
 	"github.com/takigo/takigo/screenunit"
@@ -761,7 +762,25 @@ func (t *TextWidget) WindowCreatePad[I IndexSpec, X, Y screenunit.Length](indexS
 	t.doc.addObject(markName)
 	t.embeddedWindows = append(t.embeddedWindows, embeddedWin{markName: markName, win: w,
 		padX: screenunit.ToPixels(padX), padY: screenunit.ToPixels(padY)})
+	geometry.ManageGeometry(w, &embedManager{t})
+	t.scheduleRedraw()
 	return nil
+}
+
+// embedManager is the geometry manager of the windows in a text (textGeomType).
+type embedManager struct{ t *TextWidget }
+
+func (*embedManager) Name() string { return "text" }
+
+// RequestProc lays the line of a window out for its new size, as
+// EmbWinRequestProc does.
+func (m *embedManager) RequestProc(*window.Window) { m.t.scheduleRedraw() }
+
+// LostContentProc forgets a window that is destroyed or that another manager
+// takes.
+func (m *embedManager) LostContentProc(w *window.Window) {
+	w.GeomManager = nil
+	m.t.RemoveWindow(w)
 }
 
 // lineHeightFor returns the display line height for the given logical line,
@@ -786,13 +805,20 @@ func (t *TextWidget) lineHeightFor(lineIdx int) int {
 // RemoveWindow removes an embedded window from the text widget and unmaps it.
 // The placeholder character and tracking mark are also removed.
 func (t *TextWidget) RemoveWindow(win *window.Window) {
-	d := t.Win.Display.Server
 	for i, ew := range t.embeddedWindows {
 		if ew.win == win {
-			d.UnmapWindow(win.PlatformID)
 			// Forget the window first so deleting its placeholder does not
 			// destroy it (objectDeleted), then delete the placeholder.
 			t.embeddedWindows = append(t.embeddedWindows[:i], t.embeddedWindows[i+1:]...)
+			if m, ok := win.GeomManager.(*embedManager); ok && m.t == t {
+				win.GeomManager = nil
+			}
+			if t.Destroyed() {
+				return
+			}
+			if win.PlatformID != 0 {
+				t.Win.Display.Server.UnmapWindow(win.PlatformID)
+			}
 			if m, ok := t.doc.Marks[ew.markName]; ok {
 				pos := m.Pos
 				t.doc.Delete(pos, Index{Line: pos.Line, Char: pos.Char + 1})

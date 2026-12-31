@@ -19,6 +19,12 @@ version is 0, a minor release may break the API and says so here.
 - **text: undo and redo put the insert mark where the text changed**, as in Tk.
   `AutoSeparators` is `-autoseparators`, and `UndoStack.CanUndo` and `CanRedo`
   are `edit canundo` and `edit canredo`.
+- **text: an embedded window that asks for another size gets it** at once, as in
+  Tk, and not only when the text changes or scrolls. The text now is the
+  geometry manager of its windows, and forgets one that is destroyed or that
+  another manager takes.
+- **ttk: `Notebook.IndexAt` returns the tab at a place**, as `index @x,y` does,
+  for the menu of a tab.
 - **text: `ScreenLines` returns the display lines on the screen** with their
   positions, for line numbers and the like beside the text. Not in Tk.
 - **text: eliding up to `end` hides the last line**, and a tag that does not

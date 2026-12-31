@@ -54,3 +54,26 @@ func TestNotebook_insertMoveForget(t *testing.T) {
 		t.Errorf("%d <<NotebookTabChanged>> events, want %d", events, len(changed))
 	}
 }
+
+func TestNotebook_indexAt(t *testing.T) {
+	app := testutil.NewTestApp(t)
+	nb := ttk.NewNotebook(app, "nb")
+	a, b := ttk.NewFrame(nb, "a"), ttk.NewFrame(nb, "b")
+	nb.Add(a.Window(), "First")
+	nb.Add(b.Window(), "Second")
+	app.UpdateIdleTasks()
+	seen := []int{}
+	for x := range 600 {
+		if i, ok := nb.IndexAt(x, 5); ok && !slices.Contains(seen, i) {
+			seen = append(seen, i)
+		}
+	}
+	if !slices.Equal(seen, []int{0, 1}) {
+		t.Errorf("from left to right the tabs %v, want [0 1]", seen)
+	}
+	for _, at := range [][2]int{{599, 5}, {-1, 5}, {5, 500}} {
+		if i, ok := nb.IndexAt(at[0], at[1]); ok {
+			t.Errorf("IndexAt(%d, %d) = %d, want none", at[0], at[1], i)
+		}
+	}
+}
