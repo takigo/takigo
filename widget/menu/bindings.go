@@ -214,7 +214,7 @@ func moveActiveEntry(m *Menu, direction int) {
 	}
 
 	idx := start
-	for {
+	for range m.entries {
 		idx += direction
 		if idx < 0 {
 			idx = len(m.entries) - 1
@@ -227,9 +227,6 @@ func moveActiveEntry(m *Menu, direction int) {
 		if e.Type != Separator && e.State != widget.StateDisabled {
 			m.activate(idx)
 			return
-		}
-		if idx == start {
-			return // wrapped around, nothing to activate
 		}
 	}
 }

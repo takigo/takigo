@@ -75,6 +75,14 @@ type TextWidget struct {
 	// Selection.
 	selAnchor   Index // fixed end during selection drag
 	lastDragIdx Index // index under the pointer at the last drag motion
+	selMode     selectMode
+	// A drag outside the window scrolls until cancelScan.
+	scanX, scanY int
+	cancelScan   func() bool
+
+	// upDownOrig is where a row of Up and Down keys started and upDownPrev
+	// where the last one led (Priv(textPosOrig), Priv(prevPos)).
+	upDownOrig, upDownPrev Index
 
 	// Scrollbar callbacks.
 	YScrollCmd func(first, last float64)
@@ -112,6 +120,7 @@ type TextWidget struct {
 	// view; redrawYScroll reports it at idle time.
 	yScrollPending  bool
 	yScrollReported bool
+	xScrollPending  bool
 
 	// Stipple pixmap cache: name → depth-1 Pixmap.
 	stippleCache map[string]platform.PixmapID
@@ -320,10 +329,13 @@ func (t *TextWidget) subscribeDocument() (unsubscribe func()) {
 
 // keepViewInDocument keeps topLine/topCharOffset on existing text after a
 // change: lines removed above the view move topLine up with them, as Tk's
-// start-of-view index follows the text, and a view that lost its line falls
+// start-of-view index follows the text, lines inserted above it move it down, and a view that lost its line falls
 // back to the line the removal joined it to. It runs inside the document's
 // change notification, before any idle callback can read the view.
 func (t *TextWidget) keepViewInDocument(ch Change) {
+	if ch.Delta > 0 && t.topLine > ch.From {
+		t.topLine += ch.Delta
+	}
 	if n := -ch.Delta; n > 0 && t.topLine > ch.From {
 		if t.topLine > ch.From+n {
 			t.topLine -= n
@@ -658,6 +670,7 @@ func (t *TextWidget) XView(offset int) {
 		offset = 0
 	}
 	t.xOffset = offset
+	t.clampXView()
 	t.notifyXScrollbar()
 	t.Display()
 }
@@ -667,6 +680,7 @@ func (t *TextWidget) XViewMoveTo(fraction float64) {
 	// Approximate total width from longest visible line.
 	maxW := t.estimateMaxLineWidth()
 	t.xOffset = max(int(fraction*float64(maxW)), 0)
+	t.clampXView()
 	t.notifyXScrollbar()
 	t.Display()
 }
@@ -694,6 +708,7 @@ func (t *TextWidget) Destroy() {
 	}
 	t.MarkDestroyed()
 	t.blink.Stop()
+	t.stopAutoScan()
 	if top := window.Toplevel(t.Win); top != nil && top.WmData != nil {
 		top.WmData.UnsetGrid(t.Win)
 	}
@@ -907,6 +922,9 @@ func (t *TextWidget) seeIndex(idx Index) {
 	for k < len(ll.dls)-1 && idx.Char >= ll.dls[k].endChar {
 		k++
 	}
+	if k < len(ll.dls) && !ll.elided {
+		t.seeX(idx, ll.dls[k])
+	}
 	top := t.displayLineTop(idx.Line, k)
 	h := 0
 	if k < len(ll.hs) {
@@ -996,6 +1014,7 @@ func (t *TextWidget) scrollByDisplayLines(n int) {
 // counts, the pixels above the top display line and those shown up to the
 // bottom of the text area, over the pixel height of the whole text.
 func (t *TextWidget) notifyYScrollbar() {
+	t.reportXScroll()
 	if t.YScrollCmd == nil {
 		return
 	}
@@ -1061,7 +1080,72 @@ func (t *TextWidget) estimateMaxLineWidth() int {
 	if t.Font == nil {
 		return 0
 	}
-	return t.layout.maxWidth()
+	w := t.layout.maxWidth()
+	if t.wrapMode == WrapNone {
+		w += t.insertWidth // the cursor after the last character
+	}
+	return w
+}
+
+// clampXView keeps the end of the widest line at the right edge at most, as
+// UpdateDisplayInfo does.
+func (t *TextWidget) clampXView() {
+	if t.xOffset > 0 && t.Win.Width > 1 {
+		t.xOffset = min(t.xOffset, max(t.estimateMaxLineWidth()-(t.Win.Width-2*t.insetX), 0))
+	}
+}
+
+// reportXScroll brings the horizontal view and its scrollbar up to date at idle
+// time, after a change of the text or of the size.
+func (t *TextWidget) reportXScroll() {
+	if t.xScrollPending || t.App == nil || t.XScrollCmd == nil && t.xOffset == 0 {
+		return
+	}
+	t.xScrollPending = true
+	t.App.DoWhenIdle(func() {
+		t.xScrollPending = false
+		if t.Destroyed() {
+			return
+		}
+		before := t.xOffset
+		t.clampXView()
+		t.notifyXScrollbar()
+		if t.xOffset != before {
+			t.Display()
+		}
+	})
+}
+
+// seeX scrolls horizontally to the character at idx (TkTextSeeCmd): by as much
+// as is missing, or to the middle when that is over a third of the view.
+func (t *TextWidget) seeX(idx Index, dl displayLine) {
+	view := t.Win.Width - 2*t.insetX
+	wrap := t.wrapMode
+	if p := &t.layout.line(idx.Line).props; p.wrapSet {
+		wrap = p.wrap
+	}
+	if view <= 1 || t.Font == nil || wrap != WrapNone {
+		return
+	}
+	x := dl.leftMargin + t.measureRange(idx.Line, dl.startChar, max(idx.Char, dl.startChar))
+	width := t.insertWidth
+	if idx.Char < dl.endChar {
+		width = max(t.measureRange(idx.Line, idx.Char, idx.Char+1), width)
+	}
+	offset := t.xOffset
+	switch left, right := x-t.xOffset, x+width-t.xOffset-view; {
+	case left < -view/3 || right > view/3:
+		offset = x - view/2
+	case left < 0:
+		offset += left
+	case right > 0:
+		offset += right
+	}
+	if offset = max(offset, 0); offset != t.xOffset {
+		t.xOffset = offset
+		t.clampXView()
+		t.reportXScroll()
+	}
 }
 
 // Suppress unused import warnings.

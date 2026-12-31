@@ -31,11 +31,20 @@ type lineLayout struct {
 	hs     []int         // display line heights including spacing
 	pixels int
 	width  int
+	elided bool // takes no space and counts as no display line
 
 	// The floats beside the line at its top and bottom, and those whose
 	// images are in it (floats.go); only when the document has floats.
 	carryIn, carryOut []floatCarry
 	floats            []placedFloat
+}
+
+// count is the number of display lines; Tk makes none for elided text.
+func (ll *lineLayout) count() int {
+	if ll.elided {
+		return 0
+	}
+	return len(ll.dls)
 }
 
 // layoutKey holds the widget state every line's layout depends on; a change
@@ -150,7 +159,7 @@ func (c *layoutCache) apply(ch Change) {
 func (c *layoutCache) validate(i int) {
 	t := c.t
 	ll := &c.lines[i]
-	oldPx, oldDl := ll.pixels, len(ll.dls)
+	oldPx, oldDl := ll.pixels, ll.count()
 	l := i + 1
 	props := t.resolveLineProps(l)
 	mode := t.wrapMode
@@ -173,7 +182,8 @@ func (c *layoutCache) validate(i int) {
 	} else {
 		dls = t.setMetrics(l, t.wrapLineMode(l, c.key.availWidth, props.lm1, props.lm2, props.rm, mode))
 	}
-	if t.lineElided(l) {
+	elided := t.lineElided(l)
+	if elided {
 		props.sp1, props.sp2, props.sp3 = 0, 0, 0
 		props.blocks, props.block = nil, nil
 		props.marker, props.rule = "", nil
@@ -201,6 +211,7 @@ func (c *layoutCache) validate(i int) {
 		dls:    dls,
 		hs:     hs,
 		pixels: pixels,
+		elided: elided,
 		width:  t.measureRange(l, 0, len(t.doc.Lines[i].Text)),
 	}
 	if fs != nil {
@@ -212,9 +223,12 @@ func (c *layoutCache) validate(i int) {
 			c.invalidate(l+1, l+1) // the next line is beside other floats now
 		}
 	}
+	if mode != WrapNone {
+		ll.width = min(ll.width, c.key.availWidth) // spaces may hang over the edge
+	}
 	if c.sumsValid {
 		c.px.add(i, pixels-oldPx)
-		c.dl.add(i, len(dls)-oldDl)
+		c.dl.add(i, ll.count()-oldDl)
 	}
 }
 
@@ -262,7 +276,7 @@ func (c *layoutCache) ensureAll() {
 		dl := make([]int, len(c.lines))
 		for i := range c.lines {
 			px[i] = c.lines[i].pixels
-			dl[i] = len(c.lines[i].dls)
+			dl[i] = c.lines[i].count()
 		}
 		c.px = newFenwick(px)
 		c.dl = newFenwick(dl)

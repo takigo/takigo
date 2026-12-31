@@ -462,7 +462,7 @@ func (t *TextWidget) moveDisplayLines(idx Index, count int) Index {
 	if n < 0 {
 		n, x = 0, 0 // before the text: the first display line's start (Tk)
 	}
-	n = min(n, t.layout.totalDisplayLines()-1)
+	n = max(min(n, t.layout.totalDisplayLines()-1), 0)
 	line, off := t.layout.lineAtDisplayLine(n)
 	target := t.layout.line(line).dls
 	if off >= len(target) {

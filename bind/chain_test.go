@@ -16,6 +16,7 @@ import (
 func TestClassHandlersRunAtClassTag(t *testing.T) {
 	const top, btn platform.WindowID = 1, 2
 	press := func() *event.Event { return &event.Event{Type: event.ButtonPressType, Window: btn, Button: 1} }
+	wheel := func() *event.Event { return &event.Event{Type: event.MouseWheelType, Window: btn, Delta: 120} }
 	expose := func() *event.Event { return &event.Event{Type: event.ExposeType, Window: btn} }
 
 	tests := []struct {
@@ -27,6 +28,7 @@ func TestClassHandlersRunAtClassTag(t *testing.T) {
 	}{
 		{name: "path, class, all", ev: press(), want: []string{"path", "class", "all"}},
 		{name: "break on path suppresses class", pathBreak: true, ev: press(), want: []string{"path"}},
+		{name: "break on path suppresses class for the wheel", pathBreak: true, ev: wheel(), want: []string{"path-wheel"}},
 		{name: "bindtags without class", bindtags: []string{".b", "all"}, ev: press(), want: []string{"path", "all"}},
 		{name: "class tag moved first", bindtags: []string{"Button", ".b", "all"}, ev: press(), want: []string{"class", "path", "all"}},
 		{name: "event handlers run before bindings", pathBreak: true, ev: expose(), want: []string{"handler", "path-expose"}},
@@ -44,6 +46,7 @@ func TestClassHandlersRunAtClassTag(t *testing.T) {
 			e.Install(disp)
 			var got []string
 			disp.Bind(btn, event.ButtonPressMask, func(*event.Event) { got = append(got, "class") })
+			disp.Bind(btn, event.MouseWheelMask, func(*event.Event) { got = append(got, "class") })
 			disp.Bind(btn, event.ExposureMask, func(*event.Event) { got = append(got, "handler") })
 			on := func(tag, pattern, name string, brk bool) {
 				if err := e.Bind(tag, pattern, func(*EventData) bool { got = append(got, name); return brk }); err != nil {
@@ -51,6 +54,7 @@ func TestClassHandlersRunAtClassTag(t *testing.T) {
 				}
 			}
 			on(".b", "<Button-1>", "path", tt.pathBreak)
+			on(".b", "<MouseWheel>", "path-wheel", tt.pathBreak)
 			on(".b", "<Expose>", "path-expose", tt.pathBreak)
 			on("all", "<Button-1>", "all", false)
 			if tt.bindtags != nil {

@@ -65,6 +65,14 @@ func TabWidth(w int) TextOption {
 	return func(t *TextWidget) { t.tabWidth = w }
 }
 
+// AutoSeparators turns off (or on again) the separators that the widget puts
+// into the undo history by itself, when typing turns into deleting and the like
+// (-autoseparators; on by default). Without them everything up to the next
+// Edit("separator") is undone at once. As in Tk, peers share the setting.
+func AutoSeparators(on bool) TextOption {
+	return func(t *TextWidget) { t.undoStack.manual = !on }
+}
+
 // UndoOpt enables or disables undo/redo.
 func UndoOpt(enabled bool) TextOption {
 	return func(t *TextWidget) { t.undoEnabled = enabled }

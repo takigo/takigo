@@ -427,10 +427,13 @@ func (d *Document) TagRemove(tagName string, start, end Index) {
 // TagConfigure configures a tag's display attributes.
 func (d *Document) TagConfigure(tagName string, cache *color.Cache, reg *font.Registry, opts ...TagOption) {
 	tag := d.tag(tagName)
+	before := tag.affectsLayout()
 	for _, opt := range opts {
 		opt(cache, reg, tag)
 	}
-	d.layoutGen++
+	if before || tag.affectsLayout() {
+		d.layoutGen++
+	}
 }
 
 // TagDelete removes the tags and all their ranges (tag delete). "sel" is

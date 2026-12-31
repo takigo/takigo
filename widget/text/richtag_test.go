@@ -466,6 +466,27 @@ func TestTagSelectColors(t *testing.T) {
 	}
 }
 
+func TestTagsOfImagesArePointedAt(t *testing.T) {
+	tw := newBenchWidget(docWithText("ab cd"), 400, 100)
+	tw.ImageCreate("1.0", testImage{"float", 30, 20}, ImageFloatOpt(FloatRight))
+	tw.ImageCreate("1.1", testImage{"inline", 20, 10})
+	for _, at := range []Index{{1, 0}, {1, 1}} {
+		x0, y0, w := tw.insetX, tw.insetY+4, 20
+		if at.Char == 0 {
+			x0, w = tw.Win.Width-tw.insetX-30, 30
+		}
+		for _, dx := range []int{1, w/2 + 1, w - 1} {
+			if got := tw.pointedIndex(x0+dx, y0); got != at {
+				t.Errorf("%d px into the image at %v the pointer is on %v", dx, at, got)
+			}
+		}
+	}
+	// Past the end of the line it is on no character.
+	if got := tw.pointedIndex(200, tw.insetY+4); got != (Index{1, 7}) {
+		t.Errorf("past the end the pointer is on %v", got)
+	}
+}
+
 func TestTagDoubleClick(t *testing.T) {
 	tw := newBenchWidget(docWithText("link"), 400, 100)
 	tw.TagAdd("a", "1.0", "1.end")

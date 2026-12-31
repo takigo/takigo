@@ -49,3 +49,18 @@ func TestMenuLetterNavigationNeedsUnderline(t *testing.T) {
 		t.Errorf("typing %q ran %q, want %q", "q", ran, "q")
 	}
 }
+
+// TestMenuArrowWithoutEnabledEntry checks that an arrow key ends its search
+// for an entry to activate when there is none.
+func TestMenuArrowWithoutEnabledEntry(t *testing.T) {
+	app := testutil.NewTestApp(t)
+	m := menu.New(app, "m", menu.TearOffOpt(false))
+	m.AddSeparator()
+	m.Post(10, 10)
+	defer m.Unpost()
+	for _, ks := range []platform.KeySym{platform.XK_Down, platform.XK_Up} {
+		app.Dispatcher().Dispatch(&event.Event{
+			Type: event.KeyPressType, Window: m.Window().PlatformID, KeySym: ks,
+		})
+	}
+}

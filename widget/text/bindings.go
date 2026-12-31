@@ -95,6 +95,7 @@ func (t *TextWidget) handleExpose(ev *event.Event) {
 func (t *TextWidget) handleConfigure(ev *event.Event) {
 	if ev.Type == event.ConfigureType {
 		t.inset = t.BorderWidth + t.HighlightWidth
+		t.clampScrollPosition() // a higher window may have room below the end
 		t.notifyYScrollbar()
 		t.Display()
 		t.Win.NotifyConfigure()
@@ -125,27 +126,41 @@ func (t *TextWidget) handleButtonPress(ev *event.Event) {
 	if len(t.tagBindings) > 0 && ev.Button >= 1 && ev.Button <= 9 {
 		// Tag bindings run before the class bindings change the selection,
 		// with "current" on the character under the pointer.
-		idx := t.indexFromPixel(ev.X, ev.Y)
+		idx := t.pointedIndex(ev.X, ev.Y)
 		t.doc.MarkSet("current", idx)
 		t.fireTagClick(idx, int(ev.Button), count)
 	}
 	if ev.Button == 1 {
 		widget.Focus(t.App, t.Win)
 		idx := t.indexFromPixel(ev.X, ev.Y)
-		t.clearSelection()
-		t.doc.MarkSet("insert", idx)
-		t.selAnchor = idx
 		t.lastDragIdx = idx
+		t.selMode = selectMode(min(count, 3))
+		switch {
+		case ev.State&platform.ShiftMask != 0:
+			t.resetAnchor(idx)
+			t.selectTo(idx)
+		case count > 1:
+			t.selectTo(idx)
+			if sel := t.doc.TagRangesFor("sel"); len(sel) > 0 {
+				t.doc.MarkSet("insert", sel[0].Start)
+			}
+		default:
+			t.clearSelection()
+			t.doc.MarkSet("insert", idx)
+			t.selAnchor = idx
+		}
+		t.undoStack.autoSeparator()
 		t.Display()
 	}
 }
 
 // handleButtonRelease fires the tags' <ButtonRelease-N> bindings.
 func (t *TextWidget) handleButtonRelease(ev *event.Event) {
+	t.stopAutoScan()
 	if ev.Type != event.ButtonReleaseType || len(t.tagBindings) == 0 || ev.Button < 1 || ev.Button > 9 {
 		return
 	}
-	idx := t.indexFromPixel(ev.X, ev.Y)
+	idx := t.pointedIndex(ev.X, ev.Y)
 	t.doc.MarkSet("current", idx)
 	t.fireTagEvent(idx, fmt.Sprintf("<ButtonRelease-%d>", ev.Button))
 }
@@ -158,7 +173,7 @@ func (t *TextWidget) handleMotion(ev *event.Event) {
 	if len(t.tagBindings) > 0 || t.hasTagCursors() {
 		// TkTextPickCurrent: "current" follows the pointer while no
 		// button is down.
-		idx := t.indexFromPixel(ev.X, ev.Y)
+		idx := t.pointedIndex(ev.X, ev.Y)
 		if ev.State&platform.Button1Mask == 0 {
 			t.doc.MarkSet("current", idx)
 		}
@@ -167,13 +182,12 @@ func (t *TextWidget) handleMotion(ev *event.Event) {
 	}
 	if ev.State&platform.Button1Mask != 0 {
 		idx := t.indexFromPixel(ev.X, ev.Y)
+		t.autoScan(ev.X, ev.Y)
 		if idx == t.lastDragIdx {
 			return
 		}
 		t.lastDragIdx = idx
-		t.updateSelection(idx)
-		t.doc.MarkSet("insert", idx)
-		t.Display()
+		t.selectTo(idx)
 	}
 }
 
@@ -209,12 +223,10 @@ func (t *TextWidget) handleKeyPress(ev *event.Event) {
 		}
 
 	case platform.XK_Up:
-		pos := t.doc.Marks["insert"].Pos
-		moveCursor(t, UpLine(pos, t.doc), shift)
+		moveCursor(t, t.upDownLine(-1), shift)
 
 	case platform.XK_Down:
-		pos := t.doc.Marks["insert"].Pos
-		moveCursor(t, DownLine(pos, t.doc), shift)
+		moveCursor(t, t.upDownLine(1), shift)
 
 	case platform.XK_Home:
 		if ctrl {
@@ -258,7 +270,7 @@ func (t *TextWidget) handleKeyPress(ev *event.Event) {
 		if t.readOnly {
 			return
 		}
-		t.undoStack.Separator()
+		t.undoStack.autoSeparator()
 		t.deleteSelection()
 		insertAt := t.doc.Marks["insert"].Pos
 		endIdx := t.doc.Insert(insertAt, "\n")
@@ -308,7 +320,7 @@ func (t *TextWidget) handleKeyPress(ev *event.Event) {
 				if text == "" {
 					return
 				}
-				t.undoStack.Separator()
+				t.undoStack.autoSeparator()
 				t.deleteSelection()
 				insertAt := t.doc.Marks["insert"].Pos
 				endIdx := t.doc.Insert(insertAt, text)
@@ -412,13 +424,39 @@ func (t *TextWidget) handleKeyPress(ev *event.Event) {
 	}
 }
 
+// upDownLine ports tk::TextUpDownLine: the index n display lines from the
+// insert cursor. A row of moves keeps the x position it started from, past
+// lines too short for it.
+func (t *TextWidget) upDownLine(n int) Index {
+	i := t.doc.Marks["insert"].Pos
+	if t.upDownPrev != i {
+		t.upDownOrig = i
+	}
+	orig := Clamp(t.upDownOrig, t.doc)
+	_, k := t.displayLineAt(i)
+	_, k0 := t.displayLineAt(orig)
+	lines := t.computeDisplayLinesBefore(i.Line, k) - t.computeDisplayLinesBefore(orig.Line, k0)
+	pos := t.moveDisplayLines(orig, lines+n)
+	t.upDownPrev = pos
+	if pos == t.displayLineStart(i) || pos == t.displayLineEnd(t.doc.EndIndex()) {
+		t.upDownOrig = pos
+	}
+	return pos
+}
+
 // moveCursor moves the insert cursor, optionally extending selection.
 func moveCursor(t *TextWidget, newPos Index, shift bool) {
 	newPos = Clamp(newPos, t.doc)
 
 	if shift {
-		if !t.HasSelection() {
-			t.selAnchor = t.doc.Marks["insert"].Pos
+		insert := t.doc.Marks["insert"].Pos
+		if sel := t.doc.TagRangesFor("sel"); len(sel) == 0 {
+			t.selAnchor = insert
+		} else if first, last := sel[0].Start, sel[len(sel)-1].End; insert == first {
+			// The program may have made the selection: its other end stays.
+			t.selAnchor = last
+		} else if insert == last {
+			t.selAnchor = first
 		}
 		t.updateSelection(newPos)
 	} else {
@@ -447,11 +485,9 @@ func handleCtrlKey(t *TextWidget, ev *event.Event) {
 		pos := t.doc.Marks["insert"].Pos
 		moveCursor(t, Forward(pos, 1, t.doc), ev.State&platform.ShiftMask != 0)
 	case platform.XK_p: // Ctrl+P: move up one line (Emacs)
-		pos := t.doc.Marks["insert"].Pos
-		moveCursor(t, UpLine(pos, t.doc), ev.State&platform.ShiftMask != 0)
+		moveCursor(t, t.upDownLine(-1), ev.State&platform.ShiftMask != 0)
 	case platform.XK_n: // Ctrl+N: move down one line (Emacs)
-		pos := t.doc.Marks["insert"].Pos
-		moveCursor(t, DownLine(pos, t.doc), ev.State&platform.ShiftMask != 0)
+		moveCursor(t, t.upDownLine(1), ev.State&platform.ShiftMask != 0)
 
 	// --- Clipboard (work in read-only mode for copy) ---
 	case platform.XK_c: // Ctrl+C: copy selection
@@ -477,7 +513,7 @@ func handleCtrlKey(t *TextWidget, ev *event.Event) {
 			if text == "" {
 				return
 			}
-			t.undoStack.Separator()
+			t.undoStack.autoSeparator()
 			t.deleteSelection()
 			insertAt := t.doc.Marks["insert"].Pos
 			endIdx := t.doc.Insert(insertAt, text)
@@ -570,4 +606,43 @@ func (c *clickCounter) count(ev *event.Event) int {
 	}
 	c.time, c.btn, c.rootX, c.rootY = ev.Time, ev.Button, ev.RootX, ev.RootY
 	return c.n
+}
+
+// pointedIndex returns the character or image that covers a point, whose tags
+// the pointer is on, where indexFromPixel returns the closest gap.
+func (t *TextWidget) pointedIndex(x, y int) Index {
+	dlines := t.computeVisibleLines()
+	if t.layout.key.floats {
+		for _, f := range t.floatsVisible(dlines) {
+			fx := t.insetX - t.xOffset + f.x
+			if f.ei.float == FloatRight {
+				fx += f.ei.padX
+			}
+			if x < fx || x >= fx+f.ei.img.Width() || y < f.y || y >= f.y+f.ei.img.Height() {
+				continue
+			}
+			at := Index{}
+			t.doc.eachImage(func(pos Index, ei *embImage) {
+				if ei == f.ei {
+					at = pos
+				}
+			})
+			if at.Line > 0 {
+				return at
+			}
+		}
+	}
+	idx := t.indexFromPixel(x, y)
+	if idx.Char > 0 {
+		before := Index{Line: idx.Line, Char: idx.Char - 1}
+		if ei := t.doc.imageAt(before); ei != nil && ei.float != FloatNone {
+			return idx // it has no place in the line
+		}
+		if bx, _, w, _, ok := t.BBox(before); ok && x >= bx && x < bx+w {
+			if dl, found := t.visibleDLine(before); found && y >= t.insetY+dl.y && y < t.insetY+dl.y+dl.height {
+				return before
+			}
+		}
+	}
+	return idx
 }

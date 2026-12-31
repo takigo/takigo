@@ -67,7 +67,7 @@ func (d *Dispatcher) SetChain(fn ChainFunc) {
 func isBindingEvent(t Type) bool {
 	switch t {
 	case KeyPressType, KeyReleaseType, ButtonPressType, ButtonReleaseType,
-		MotionType, EnterType, LeaveType:
+		MotionType, EnterType, LeaveType, MouseWheelType:
 		return true
 	}
 	return false

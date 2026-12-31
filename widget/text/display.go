@@ -237,7 +237,16 @@ func (t *TextWidget) lineElided(lineIdx int) bool {
 		}
 	}
 	n := len(t.doc.Lines[lineIdx-1].Text)
-	if !hasElide || !t.elideAt(Index{Line: lineIdx, Char: n}) {
+	if !hasElide {
+		return false
+	}
+	if lineIdx == t.doc.LineCount() {
+		// The final newline is not in the document: a range up to "end"
+		// covers it.
+		if !t.endElided() {
+			return false
+		}
+	} else if !t.elideAt(Index{Line: lineIdx, Char: n}) {
 		return false
 	}
 	for _, seg := range t.segmentsForRange(lineIdx, 0, n) {
@@ -246,6 +255,17 @@ func (t *TextWidget) lineElided(lineIdx int) bool {
 		}
 	}
 	return true
+}
+
+// endElided reports whether the final newline of the text is elided.
+func (t *TextWidget) endElided() bool {
+	elide := false
+	for _, tg := range t.doc.tagsByPriority {
+		if n := len(tg.ranges); tg.ElideSet && n > 0 && tg.ranges[n-1].ToEnd && tg.ranges[n-1].End == t.doc.EndIndex() {
+			elide = tg.Elide
+		}
+	}
+	return elide
 }
 
 // measureRange measures the pixel width of text from startChar to endChar

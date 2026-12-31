@@ -137,6 +137,33 @@ func (t *TextWidget) BBox[I IndexSpec](index I) (x, y, width, height int, ok boo
 	return x, y, width, height, true
 }
 
+// ScreenLine is a display line on the screen, in window coordinates.
+type ScreenLine struct {
+	Start    Index // the first character of the display line
+	Y        int   // negative for a line partly above the view
+	Height   int   // with the line's -spacing
+	Baseline int   // from the top of the box
+}
+
+// ScreenLines returns the display lines on the screen from the top down: the
+// lines for which dlineinfo has an answer. It is for what is drawn beside
+// the text, such as line numbers. Not in Tk.
+func (t *TextWidget) ScreenLines() []ScreenLine {
+	var lines []ScreenLine
+	for _, dl := range t.computeVisibleLines() {
+		if dl.height == 0 {
+			continue // elided
+		}
+		lines = append(lines, ScreenLine{
+			Start:    Index{Line: dl.logicalLine, Char: dl.startChar},
+			Y:        t.insetY + dl.y - dl.spacingAbove,
+			Height:   dl.spacingAbove + dl.height + dl.spacingBelow,
+			Baseline: dl.spacingAbove + dl.ascent,
+		})
+	}
+	return lines
+}
+
 // DLineInfo returns the box of the display line holding index, its
 // -spacing included, and the baseline's offset from the box's top
 // (dlineinfo). ok is false when the line is not on screen. The height is

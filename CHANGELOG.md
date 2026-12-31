@@ -5,6 +5,30 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+- **text: selecting and moving as in Tk.** A double click selects a word and a
+  triple click a line, dragging on extends by words or lines, Shift-click
+  extends the selection, and a drag outside the window scrolls. Shift and an
+  arrow extend a selection that the program made from its other end. Up and Down go
+  by display lines, keep their x position past short lines and skip elided
+  lines.
+- **text: the view follows the text.** Lines inserted above the view no longer
+  move what it shows. `See` and typing scroll sideways too in text that does
+  not wrap, `-xscrollcommand` is called when the text or the size changes, and
+  the view does not go past the end of the widest line. A window that grows
+  shows more above the end instead of space below it.
+- **text: undo and redo put the insert mark where the text changed**, as in Tk.
+  `AutoSeparators` is `-autoseparators`, and `UndoStack.CanUndo` and `CanRedo`
+  are `edit canundo` and `edit canredo`.
+- **text: `ScreenLines` returns the display lines on the screen** with their
+  positions, for line numbers and the like beside the text. Not in Tk.
+- **text: eliding up to `end` hides the last line**, and a tag that does not
+  change the layout, such as a colour, no longer lays all the text out again.
+- **text: the bindings and the cursor of a tag work on all of an image**, not
+  on its left half only, and on images that float.
+- **A `<MouseWheel>` binding of a widget runs before its class scrolls** and can
+  keep it from doing so, as in Tk and as for the other events.
+- **menu: an arrow key in a menu without an enabled entry** no longer hangs the
+  program.
 - **SVG images: `viewBox` and `preserveAspectRatio`, as in Tk.** A document
   whose viewBox differs from its width and height was cropped instead of
   scaled, and one without width and height was refused.
