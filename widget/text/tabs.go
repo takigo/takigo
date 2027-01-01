@@ -99,8 +99,8 @@ func stopAt(stops []TabStop, index int) TabStop {
 	}
 	last := stops[len(stops)-1]
 	inc := last.Pos
-	if n := len(stops); n > 1 {
-		inc = last.Pos - stops[n-2].Pos
+	if len(stops) > 1 {
+		inc = last.Pos - stops[len(stops)-2].Pos
 	}
 	return TabStop{Pos: last.Pos + (index+1-len(stops))*inc, Align: last.Align}
 }

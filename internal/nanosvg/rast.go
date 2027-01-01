@@ -121,7 +121,7 @@ func normalize(x, y *float32) float32 {
 func (r *rasterizer) flattenCubicBez(x1, y1, x2, y2, x3, y3, x4, y4 float32, level int, typ uint8) {
 	// A curve without length is never flat enough below, and would be split down to
 	// the last level for nothing.
-	if level > 10 || x1 == x2 && x1 == x3 && x1 == x4 && y1 == y2 && y1 == y3 && y1 == y4 {
+	if level > 10 || x1 == x2 && x2 == x3 && x3 == x4 && y1 == y2 && y2 == y3 && y3 == y4 {
 		return
 	}
 	x12, y12 := (x1+x2)*0.5, (y1+y2)*0.5
