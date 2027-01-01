@@ -14,6 +14,7 @@ import (
 
 // A long text stays left of the arrows, where ttkEntry.c clips it.
 func TestLongTextLeavesTheArrows(t *testing.T) {
+	testutil.RequireDisplay(t) // a skip inside grab would leave its image nil
 	grab := func(t *testing.T, kind, text string) (img *image.NRGBA) {
 		t.Run(text[:1]+kind, func(t *testing.T) {
 			app := testutil.NewTestApp(t)
