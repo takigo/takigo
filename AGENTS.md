@@ -66,8 +66,8 @@ libfontconfig1-dev`; widgets, ttk and the pure-logic packages also build and
 test with `CGO_ENABLED=0` (the `no-cgo` job). Run display tests under
 `xvfb-run -a -s "-screen 0 1280x1024x24 -noreset"`: without `-noreset` Xvfb
 resets when its last client disconnects and tests that open an App right
-after destroying one fail with "cannot open display". Existing code is not
-lint-clean; don't mass-fix unrelated warnings.
+after destroying one fail with "cannot open display". `make lint`
+is clean on Linux; keep it so.
 
 ## Branches, commits, releases
 
@@ -164,7 +164,9 @@ on different goroutines.
   `canvas/bench_test.go` (display-free), `tests/bench_test.go` (display).
 - A test that needs a display calls `testutil.RequireDisplay(t)` (or the
   package's `requireDisplay`) first; an integration test uses
-  `testutil.NewTestApp(t)`. `RequireDisplay` skips without `DISPLAY` or
+  `testutil.NewTestApp(t)`. A test that opens its Apps in subtests and uses
+  their results afterwards calls `RequireDisplay` in the parent too: a skip
+  ends only the subtest. `RequireDisplay` skips without `DISPLAY` or
   `WAYLAND_DISPLAY`, starts a private Xvfb through
   `displaylock.UseVirtualDisplay()` when Xvfb is installed
   (`TAKIGO_TEST_DISPLAY=real` uses your screen instead) and holds
