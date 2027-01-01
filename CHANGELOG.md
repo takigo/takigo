@@ -5,6 +5,8 @@ version is 0, a minor release may break the API and says so here.
 
 ## Unreleased
 
+## v0.5.3 (2027-01-01)
+
 - **canvas and SVG images: shapes are rasterized several times faster**, with
   the same pixels. A curve whose points are all in one place, such as the
   corner of a tiny rounded shape, was split up about 2000 times, and the edges
